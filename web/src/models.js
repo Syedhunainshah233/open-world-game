@@ -1,6 +1,17 @@
 import * as THREE from 'three';
 import { box, merge, paint } from './util.js';
 
+const shadowGeo = new THREE.CircleGeometry(1, 16);
+shadowGeo.rotateX(-Math.PI / 2);
+const shadowMat = new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.28, depthWrite: false });
+export function blobShadow(sx, sz) {
+  const m = new THREE.Mesh(shadowGeo, shadowMat);
+  m.scale.set(sx, 1, sz);
+  m.position.y = 0.04;
+  m.renderOrder = 1;
+  return m;
+}
+
 export const vcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 function cyl(rt, rb, h, seg, color, x, y, z, rotZ = 0) {
@@ -160,17 +171,27 @@ function legGeometry(pants) {
   return g;
 }
 
+// gun: null | 'pistol' | 'rifle' | 'shotgun' | 'sniper' | true (= pistol). The gun points along -y (down the arm).
 function armGeometry(sleeve, skin, gun) {
-  const key = sleeve + skin + (gun ? 1 : 0);
+  if (gun === true) gun = 'pistol';
+  const key = sleeve + skin + (gun || '');
   if (armCache.has(key)) return armCache.get(key);
   const p = [box(0.14, 0.5, 0.16, sleeve, 0, -0.25, 0), box(0.13, 0.13, 0.15, skin, 0, -0.56, 0)];
   if (gun) {
-    p.push(box(0.09, 0.42, 0.12, '#202020', 0, -0.78, 0.04));
+    const L = gun === 'rifle' ? 0.9 : gun === 'sniper' ? 1.15 : gun === 'shotgun' ? 0.8 : 0.4;
+    p.push(box(0.09, L, 0.12, '#1c1c1c', 0, -0.58 - L / 2, 0.04));
     p.push(box(0.08, 0.1, 0.2, '#2a2a2a', 0, -0.6, -0.05));
+    if (gun === 'rifle') p.push(box(0.08, 0.14, 0.22, '#3b2a1a', 0, -0.9, -0.1), box(0.07, 0.3, 0.1, '#5a3a1e', 0, -0.4, 0.04));
+    if (gun === 'sniper') p.push(box(0.07, 0.34, 0.08, '#0b0b0b', 0, -0.85, 0.14), box(0.08, 0.3, 0.12, '#4b5320', 0, -0.4, 0.04));
+    if (gun === 'shotgun') p.push(box(0.1, 0.34, 0.12, '#5a3a1e', 0, -0.95, 0.06));
   }
   const g = merge(p);
   armCache.set(key, g);
   return g;
+}
+
+export function setGun(p, gun) {
+  p.armR.geometry = armGeometry(p.sleeve, p.skin, gun);
 }
 
 export function createPerson(o, opts = {}) {
@@ -190,20 +211,30 @@ export function createPerson(o, opts = {}) {
   legR.position.set(-0.12, 0.9, 0);
   const sleeve = o.jacket || o.shirt;
   const armL = mk(armGeometry(sleeve, o.skin, false));
-  const armR = mk(armGeometry(sleeve, o.skin, !!o.gun));
+  const armR = mk(armGeometry(sleeve, o.skin, o.gun || null));
   armL.position.set(0.36, 1.48, 0);
   armR.position.set(-0.36, 1.48, 0);
   inner.add(legL, legR, armL, armR);
   if (opts.scale) inner.scale.setScalar(opts.scale);
-  return { group, inner, legL, legR, armL, armR, aim: 0 };
+  return { group, inner, legL, legR, armL, armR, aim: 0, pitch: 0, sleeve, skin: o.skin };
 }
 
+// Walk cycle. When p.aim is set the gun arm points forward (tilted by p.pitch, positive = down)
+// and the other arm supports it.
 export function walkAnim(p, phase, amount) {
   const a = Math.sin(phase) * 0.7 * amount;
   p.legL.rotation.x = a;
   p.legR.rotation.x = -a;
-  p.armL.rotation.x = -a * 0.8;
-  p.armR.rotation.x = p.aim > 0 ? -Math.PI / 2 : a * 0.8;
+  if (p.aim > 0) {
+    const ax = -Math.PI / 2 + (p.pitch || 0);
+    p.armR.rotation.x = ax;
+    p.armL.rotation.x = ax + 0.25;
+    p.armL.rotation.z = 0.6;
+  } else {
+    p.armR.rotation.x = a * 0.8;
+    p.armL.rotation.x = -a * 0.8;
+    p.armL.rotation.z = 0;
+  }
 }
 
 // Where the gun muzzle is in world space for a person at (x, y, z) facing heading.

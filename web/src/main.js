@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { N, CARS, GUNS, GUN_ORDER, TRAFFIC_COLORS, TRAFFIC_STATS, NPC_LINES, REWARDED_COINS, HOSPITAL_FEE, HEALTH_KIT_PRICE } from './config.js';
-import { World } from './world.js';
+import {
+  N, CARS, GUNS, GUN_ORDER, CHARACTERS, STORY, rankOf, TRAFFIC_COLORS, TRAFFIC_STATS, NPC_LINES,
+  REWARDED_COINS, HOSPITAL_FEE, HEALTH_KIT_PRICE,
+} from './config.js';
+import { World, makeSky } from './world.js';
 import { Player } from './player.js';
 import { Car } from './vehicles.js';
 import { Ped } from './people.js';
@@ -12,9 +15,10 @@ import { native } from './bridge.js';
 import { save, persist } from './save.js';
 import { angleDiff, dist, pick, clamp } from './util.js';
 
-const SKY = '#9fd6f4';
+const FOG = '#d6e9f5';
 const POLICY_URL = 'https://syedhunainshah233.github.io/karachi-mafia/privacy.html';
 const INTERSTITIAL_GAP = 90; // seconds between full-screen ads we trigger
+const BASE_FOV = 60;
 const now = () => performance.now() / 1000;
 
 class Game {
@@ -27,29 +31,47 @@ class Game {
     this.lastRewardAt = -999;
     this.lastAdAt = now();
     this.adBusy = false;
-    this.camYaw = Math.PI / 2;
+    this.camYaw = 0;
+    this.camPitch = 0.12;
     this.lastDragT = -9;
     this.menuAngle = 0;
     this.talk = null;
     this.talkScan = 0;
     this.recycleT = 0;
+    this.crowdT = 0;
     this.lastMissionReward = 0;
     this.scope = false;
-    this.crowdT = 0;
+    this.perf = { level: 0, frames: 0, time: 0 };
 
     const canvas = document.getElementById('c');
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(SKY);
-    this.scene.fog = new THREE.Fog(SKY, 50, 190);
-    this.camera = new THREE.PerspectiveCamera(62, 1, 0.5, 240);
-    this.scene.add(new THREE.HemisphereLight('#e8f4ff', '#5d6b4a', 1.7));
-    const sun = new THREE.DirectionalLight('#fff1d6', 1.5);
-    sun.position.set(60, 100, 35);
-    this.scene.add(sun);
+    this.scene.background = new THREE.Color(FOG);
+    this.scene.fog = new THREE.Fog(FOG, 110, 430);
+    this.camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.3, 1000);
+    this.sky = makeSky();
+    this.scene.add(this.sky);
+    this.scene.add(new THREE.HemisphereLight('#e3f2ff', '#6b5a44', 1.25));
+    this.sun = new THREE.DirectionalLight('#fff1d6', 2.3);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = -70;
+    sc.right = 70;
+    sc.top = 70;
+    sc.bottom = -70;
+    sc.near = 1;
+    sc.far = 260;
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.03;
+    this.scene.add(this.sun, this.sun.target);
 
     this.world = new World(this.scene);
-    this.player = new Player(this.scene);
+    this.player = new Player(this.scene, save.char, save.gun);
     this.cars = [];
     this.peds = [];
     this.enemies = [];
@@ -60,7 +82,7 @@ class Game {
     this.spawnTraffic(28);
     this.spawnPeds(60);
     this.placeAtStart();
-    this.applyGfx();
+    this.applyQuality();
     this.bindNative();
 
     window.addEventListener('resize', () => this.resize());
@@ -75,8 +97,13 @@ class Game {
   // ---------- setup ----------
   spawnTraffic(n) {
     for (let k = 0; k < n; k++) {
-      const car = new Car(this, pick(['small', 'sedan', 'sedan', 'small', 'sports']), pick(TRAFFIC_COLORS), TRAFFIC_STATS);
+      const type = pick(['small', 'sedan', 'sedan', 'small', 'sports', 'rickshaw', 'rickshaw', 'bus']);
+      const color = type === 'bus' ? pick(['#f2c200', '#e85d04', '#2e75b6']) : pick(TRAFFIC_COLORS);
+      const stats = type === 'bus' ? { max: 16, acc: 6 } : type === 'rickshaw' ? { max: 18, acc: 8 } : TRAFFIC_STATS;
+      const car = new Car(this, type, color, stats);
       this.placeTraffic(car, 0, Infinity);
+      if (type === 'bus') car.cruise = 7;
+      if (type === 'rickshaw') car.cruise = 8;
       this.cars.push(car);
     }
   }
@@ -87,9 +114,14 @@ class Game {
       const j = Math.floor(Math.random() * (N + 1));
       car.setAI(i, j, Math.floor(Math.random() * 4));
       const d = dist(car.pos.x, car.pos.z, this.player.x, this.player.z);
-      const clear = this.cars.every((c) => c === car || dist(c.pos.x, c.pos.z, car.pos.x, car.pos.z) > 10);
+      const clear = this.cars.every((c) => c === car || dist(c.pos.x, c.pos.z, car.pos.x, car.pos.z) > 12);
       if (d > minD && d < maxD && clear) return;
     }
+  }
+
+  spawnPeds(n) {
+    const blocks = this.world.blocks.filter((b) => b.type !== 'monument');
+    for (let k = 0; k < n; k++) this.peds.push(new Ped(this, blocks[Math.floor(Math.random() * blocks.length)]));
   }
 
   // Put a person on a sidewalk block near the player (but not right next to them).
@@ -113,17 +145,12 @@ class Game {
     for (const p of this.peds) {
       const d = dist(p.pos.x, p.pos.z, px, pz);
       if (d > 150 && p.state !== 'dead') this.respawnPed(p);
-      p.group.visible = dist(p.pos.x, p.pos.z, px, pz) < 110;
+      p.group.visible = dist(p.pos.x, p.pos.z, px, pz) < 120;
     }
     for (const c of this.cars) {
       if (!c.ai || c.thief) continue;
-      if (dist(c.pos.x, c.pos.z, px, pz) > 200) this.placeTraffic(c, 70, 160);
+      if (dist(c.pos.x, c.pos.z, px, pz) > 210) this.placeTraffic(c, 70, 170);
     }
-  }
-
-  spawnPeds(n) {
-    const blocks = this.world.blocks.filter((b) => b.type !== 'monument');
-    for (let k = 0; k < n; k++) this.peds.push(new Ped(this, blocks[Math.floor(Math.random() * blocks.length)]));
   }
 
   startSpot() {
@@ -137,17 +164,44 @@ class Game {
     this.player.heading = 0;
     this.player.group.rotation.y = 0;
     this.camYaw = 0;
+    this.camPitch = 0.12;
   }
 
-  applyGfx() {
-    const high = save.gfx === 'high';
+  // Ultra by default. If the phone can't keep up, quality is lowered step by step without asking.
+  applyQuality() {
+    const lvl = this.perf.level;
     const dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(high ? Math.min(dpr, 1.75) : Math.min(dpr, 1));
-    this.scene.fog.near = high ? 80 : 50;
-    this.scene.fog.far = high ? 300 : 190;
-    this.camera.far = high ? 320 : 210;
-    this.camera.updateProjectionMatrix();
+    const ratio = [Math.min(dpr, 2), Math.min(dpr, 1.5), Math.min(dpr, 1.2), 1][lvl];
+    this.renderer.setPixelRatio(ratio);
+    const shadows = lvl < 3;
+    this.renderer.shadowMap.enabled = shadows;
+    this.sun.castShadow = shadows;
+    const size = lvl >= 2 ? 1024 : 2048;
+    if (this.sun.shadow.mapSize.x !== size) {
+      this.sun.shadow.mapSize.set(size, size);
+      if (this.sun.shadow.map) {
+        this.sun.shadow.map.dispose();
+        this.sun.shadow.map = null;
+      }
+    }
+    this.scene.fog.far = lvl >= 3 ? 300 : 430;
     this.resize();
+  }
+
+  watchPerf(dt) {
+    const p = this.perf;
+    if (p.level >= 3) return;
+    p.frames += 1;
+    p.time += dt;
+    if (p.time >= 4) {
+      const fps = p.frames / p.time;
+      p.frames = 0;
+      p.time = 0;
+      if (fps < 27) {
+        p.level += 1;
+        this.applyQuality();
+      }
+    }
   }
 
   resize() {
@@ -169,6 +223,10 @@ class Game {
     };
   }
 
+  get rank() {
+    return rankOf(save.xp);
+  }
+
   // ---------- screens / flow ----------
   onScreen(name) {
     if (name === 'loading') return;
@@ -183,7 +241,17 @@ class Game {
   play() {
     document.getElementById('loading').classList.add('hide');
     this.ui.show('play');
-    this.ui.toast(this.player.car ? 'Chalo!' : 'Peela nishan dhoondo, mission wahan hai');
+    this.ui.toast(this.missions.active ? this.missions.active.title : 'Narangi = Story · Peela = Side job');
+  }
+
+  playStory() {
+    if (save.story >= STORY.length) {
+      this.toast('Story mukammal! Side jobs khelo');
+      this.play();
+      return;
+    }
+    if (!this.missions.active) this.missions.startStory();
+    this.play();
   }
 
   pause() {
@@ -210,8 +278,10 @@ class Game {
       return;
     }
     if (this.adBusy) return;
-    if (ui.screen === 'play') this.pause();
-    else if (ui.screen === 'pause') this.resume();
+    if (ui.screen === 'play') {
+      if (this.scope) this.setScope(false);
+      else this.pause();
+    } else if (ui.screen === 'pause') this.resume();
     else if (ui.screen === 'shop' || ui.screen === 'settings') ui.show(ui.backTo || 'menu');
     else if (ui.screen === 'menu') {
       this.dialog({
@@ -286,6 +356,7 @@ class Game {
         this.audio.coin();
         this.toast('+' + REWARDED_COINS + ' coins mil gaye!');
         if (this.ui.screen === 'shop') this.ui.renderShop();
+        if (this.ui.screen === 'menu') this.ui.refreshMenu();
       }
     } else if (tag === 'revive') {
       if (earned) this.revive(false);
@@ -335,10 +406,11 @@ class Game {
   }
 
   // ---------- settings & shop ----------
-  toggleGfx() {
-    save.gfx = save.gfx === 'high' ? 'low' : 'high';
+  cycleSens() {
+    const opts = [0.6, 1, 1.4, 1.8];
+    const i = opts.findIndex((v) => Math.abs(v - save.sens) < 0.05);
+    save.sens = opts[(i + 1) % opts.length];
     persist();
-    this.applyGfx();
     this.ui.refreshSettings();
   }
 
@@ -349,16 +421,19 @@ class Game {
     this.ui.refreshSettings();
   }
 
-  buyCar(id) {
-    const c = CARS[id];
-    if (save.cars.includes(id) || save.coins < c.price) return;
-    save.coins -= c.price;
-    save.cars.push(id);
-    save.car = id;
+  buy(list, id, price, onOwned) {
+    if (save[list].includes(id) || save.coins < price) return false;
+    save.coins -= price;
+    save[list].push(id);
+    onOwned();
     persist();
     this.audio.coin();
-    this.toast(c.name + ' aap ki ho gayi!');
     this.ui.renderShop();
+    return true;
+  }
+
+  buyCar(id) {
+    if (this.buy('cars', id, CARS[id].price, () => (save.car = id))) this.toast(CARS[id].name + ' aap ki ho gayi!');
   }
 
   selectCar(id) {
@@ -369,22 +444,39 @@ class Game {
   }
 
   buyGun(id) {
-    const gn = GUNS[id];
-    if (save.guns.includes(id) || save.coins < gn.price) return;
-    save.coins -= gn.price;
-    save.guns.push(id);
-    save.gun = id;
-    persist();
-    this.audio.coin();
-    this.toast(gn.name + ' khareed li!');
-    this.ui.renderShop();
+    if (this.buy('guns', id, GUNS[id].price, () => this.equipGun(id))) this.toast(GUNS[id].name + ' khareed li!');
   }
 
   selectGun(id) {
     if (!save.guns.includes(id)) return;
-    save.gun = id;
+    this.equipGun(id);
     persist();
     this.ui.renderShop();
+  }
+
+  equipGun(id) {
+    save.gun = id;
+    this.combat.cancelReload();
+    this.player.setGun(id);
+    if (this.scope) this.setScope(true);
+  }
+
+  buyChar(id) {
+    if (this.buy('chars', id, CHARACTERS[id].price, () => this.equipChar(id))) this.toast(CHARACTERS[id].name + ' unlock!');
+  }
+
+  selectChar(id) {
+    if (!save.chars.includes(id)) return;
+    this.equipChar(id);
+    persist();
+    this.ui.renderShop();
+  }
+
+  equipChar(id) {
+    save.char = id;
+    const vis = this.player.group.visible;
+    this.player.setCharacter(id);
+    this.player.group.visible = vis;
   }
 
   buyHealth() {
@@ -401,13 +493,18 @@ class Game {
     if (this.player.car) return;
     const owned = GUN_ORDER.filter((g) => save.guns.includes(g));
     const i = owned.indexOf(save.gun);
-    save.gun = owned[(i + 1) % owned.length];
+    this.equipGun(owned[(i + 1) % owned.length]);
     persist();
     this.toast(GUNS[save.gun].name);
   }
 
+  reload() {
+    this.combat.reload();
+  }
+
   horn() {
     this.audio.horn();
+    for (const p of this.peds) if (dist(p.pos.x, p.pos.z, this.player.x, this.player.z) < 10) p.flee();
   }
 
   toggleScope() {
@@ -417,11 +514,15 @@ class Game {
 
   setScope(on) {
     this.scope = !!on;
-    this.camera.fov = this.scope ? 34 : 62;
+    const gun = GUNS[save.gun] || GUNS.pistol;
+    this.camera.fov = this.scope ? gun.fov : BASE_FOV;
     this.camera.updateProjectionMatrix();
-    if (this.scope) this.player.heading = this.camYaw;
+    if (this.scope) {
+      this.player.heading = this.camYaw;
+      this.player.p.aim = 1;
+    }
     if (!this.player.car) this.player.group.visible = !this.scope;
-    this.ui.setScope(this.scope);
+    this.ui.setScope(this.scope, save.gun);
   }
 
   // ---------- cars ----------
@@ -460,6 +561,7 @@ class Game {
       pl.group.visible = true;
       pl.car = null;
       c.lastUsed = this.time;
+      this.camPitch = 0.12;
       this.audio.stopEngine();
       return;
     }
@@ -469,12 +571,14 @@ class Game {
       return;
     }
     if (this.scope) this.setScope(false);
+    this.combat.cancelReload();
     c.ai = false;
     c.speed = 0;
     c.lastUsed = this.time;
     pl.car = c;
     pl.group.visible = false;
     this.lastDragT = -9;
+    this.camPitch = 0.22;
   }
 
   callMyCar() {
@@ -517,12 +621,21 @@ class Game {
     if (pl.dead) return;
     pl.hurt(n);
     this.audio.hit();
+    this.ui.flashDamage();
     native.vibrate(40);
     if (pl.health <= 0) this.die();
   }
 
-  onEnemyDown() {
-    save.coins += 15;
+  onHit(killed, head, enemy) {
+    this.ui.hitmark(killed, head);
+    this.audio.hitmark(killed);
+    if (killed && !enemy) this.toast('Aam shehri! Is ka koi inaam nahi');
+  }
+
+  onEnemyDown(e) {
+    const bonus = e && e.boss ? 100 : 15;
+    save.coins += bonus;
+    save.xp += e && e.boss ? 25 : 4;
     persist();
     this.audio.coin();
   }
@@ -531,15 +644,16 @@ class Game {
     const pl = this.player;
     pl.dead = true;
     if (this.scope) this.setScope(false);
+    this.combat.cancelReload();
     if (pl.car) {
       const c = pl.car;
       c.park();
       pl.pos.set(c.pos.x + Math.cos(c.heading) * 2, 0, c.pos.z - Math.sin(c.heading) * 2);
       this.world.collide(pl.pos, 0.45);
       pl.car = null;
-      pl.group.visible = true;
       this.audio.stopEngine();
     }
+    pl.group.visible = true;
     pl.p.inner.rotation.x = -Math.PI / 2;
     pl.p.inner.position.y = 0.2;
     this.missionLostByDeath = !!this.missions.active;
@@ -566,6 +680,7 @@ class Game {
     pl.health = 100;
     pl.p.inner.rotation.x = 0;
     pl.p.inner.position.y = 0;
+    this.combat.ammo = {};
     if (hospital) {
       save.coins = Math.max(0, save.coins - HOSPITAL_FEE);
       persist();
@@ -578,30 +693,38 @@ class Game {
 
   // ---------- missions ----------
   showMissionOffer(d) {
+    const stars = '★'.repeat(d.stars) + '☆'.repeat(5 - d.stars);
     this.dialog({
       title: d.title,
       text: d.intro,
-      extra: '<div class="coins" style="justify-content:center;margin-bottom:12px"><span class="coin"></span>Inaam: ' + d.reward + ' coins</div>',
+      extra: '<div class="offer-meta"><span class="stars">' + stars + '</span><span class="pill gold"><i class="coin"></i>' + d.reward + '</span><span class="pill">+' + d.xp + ' XP</span></div>',
       buttons: [
-        { label: 'Shuru karo', cls: 'green', cb: () => this.missions.start(d.type) },
+        { label: 'Shuru karo', cls: 'green', cb: () => this.missions.start(d) },
         { label: 'Baad mein', cls: 'sec' },
       ],
       back: () => {},
     });
   }
 
-  onMissionComplete(title, reward) {
-    save.coins += reward;
-    save.missions += 1;
+  onMissionComplete(info) {
+    const before = this.rank.level;
+    save.coins += info.reward;
+    save.xp += info.xp;
+    if (info.story) save.story = Math.max(save.story, info.index + 1);
+    else save.missions += 1;
     persist();
-    this.lastMissionReward = reward;
+    this.lastMissionReward = info.reward;
     this.audio.success();
+    const after = this.rank;
+    const rankLine = after.level > before ? ' Naya rank: ' + after.name + '!' : '';
+    const done = info.story && save.story >= STORY.length;
+    const text = info.title + ': +' + info.reward + ' coins, +' + info.xp + ' XP.' + rankLine + (done ? ' Aap Karachi ke asli Bhai ban gaye!' : '');
     if (native.isRewardedInterstitialReady()) {
       // Rewarded interstitial needs an intro screen the player can opt out of.
       let n = 5;
       this.dialog({
         title: 'Shabash! Mission mukammal',
-        text: title + ': +' + reward + ' coins. Ek chhota sa ad dekho aur coins double karo!',
+        text: text + ' Chhota sa ad dekho aur coins double karo!',
         extra: '<div class="muted">Ad shuru hoga</div><div class="count" id="riCount">5</div>',
         buttons: [{ label: 'Nahi shukriya', cls: 'sec', cb: () => {} }],
         back: () => {},
@@ -619,7 +742,7 @@ class Game {
     } else {
       this.dialog({
         title: 'Shabash! Mission mukammal',
-        text: title + ': +' + reward + ' coins',
+        text,
         buttons: [{ label: 'Aage chalo', cls: 'green', cb: () => this.maybeInterstitial() }],
         back: () => this.maybeInterstitial(),
       });
@@ -646,6 +769,7 @@ class Game {
     } catch (e) {
       console.error(e);
     }
+    this.sky.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -658,7 +782,11 @@ class Game {
       return;
     }
     this.time += dt;
-    if (playing) this.controlPlayer(dt);
+    this.world.update(dt);
+    if (playing) {
+      this.controlPlayer(dt);
+      this.watchPerf(dt);
+    }
 
     const obstacles = this.cars.map((c) => ({ x: c.pos.x, z: c.pos.z, car: c, isPlayer: c === this.player.car }));
     if (!this.player.car) obstacles.push({ x: this.player.pos.x, z: this.player.pos.z, car: null, isPlayer: true });
@@ -678,23 +806,46 @@ class Game {
       if (this.player.car && save.sound) this.audio.engineUpdate(this.player.car.speed);
       else this.audio.stopEngine();
     } else {
-      this.menuAngle += dt * 0.06;
-      const r = 150;
-      this.camera.position.set(Math.cos(this.menuAngle) * r, 70, Math.sin(this.menuAngle) * r);
-      this.camera.lookAt(0, 0, 0);
+      this.menuCamera(dt);
       ui.bubble(null);
     }
+    this.updateSun();
+  }
+
+  updateSun() {
+    const x = this.camera.position.x;
+    const z = this.camera.position.z;
+    this.sun.position.set(x + 60, 110, z + 45);
+    this.sun.target.position.set(x, 0, z);
+  }
+
+  // Main menu: slow orbit close to the player so the selected character is visible.
+  menuCamera(dt) {
+    this.menuAngle += dt * 0.12;
+    const pl = this.player;
+    const r = 6.5;
+    const tx = pl.pos.x;
+    const tz = pl.pos.z;
+    this.camera.fov = BASE_FOV;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.set(tx + Math.sin(this.menuAngle) * r - 2.5, 2.4, tz + Math.cos(this.menuAngle) * r);
+    this.camera.lookAt(tx - 2.2, 1.3, tz);
+    pl.p.aim = 0;
   }
 
   controlPlayer(dt) {
     const pl = this.player;
     const ui = this.ui;
     const st = ui.stick();
-    if (ui.input.camDX) {
-      this.camYaw -= ui.input.camDX * (this.scope ? 0.0028 : 0.0065);
+    const k = 0.0055 * save.sens * (this.scope ? this.camera.fov / BASE_FOV : 1);
+    if (ui.input.camDX || ui.input.camDY) {
+      this.camYaw -= ui.input.camDX * k;
+      this.camPitch += ui.input.camDY * k;
       ui.input.camDX = 0;
+      ui.input.camDY = 0;
       this.lastDragT = this.time;
     }
+    this.camPitch = clamp(this.camPitch, -0.75, pl.car ? 0.6 : 0.85);
     if (pl.dead) return;
     if (pl.car) {
       const car = pl.car;
@@ -706,14 +857,14 @@ class Game {
     } else {
       const fx = Math.sin(this.camYaw);
       const fz = Math.cos(this.camYaw);
-      const k = this.scope ? 0.45 : 1;
-      const move = { x: (fx * st.y - fz * st.x) * k, z: (fz * st.y + fx * st.x) * k };
-      pl.update(dt, move, this.world);
-      if (this.scope) {
+      const slow = this.scope ? 0.45 : 1;
+      const move = { x: (fx * st.y - fz * st.x) * slow, z: (fz * st.y + fx * st.x) * slow };
+      pl.lockHeading = this.scope || ui.input.fire;
+      if (pl.lockHeading) {
         pl.heading = this.camYaw;
-        pl.group.rotation.y = this.camYaw;
+        pl.p.pitch = this.camPitch * 0.8;
       }
-      // cars are solid when walking
+      pl.update(dt, move, this.world);
       for (const c of this.cars) {
         const d = dist(c.pos.x, c.pos.z, pl.pos.x, pl.pos.z);
         const min = c.width * 0.5 + 0.5;
@@ -747,7 +898,7 @@ class Game {
     }
     if (sp > 3) {
       for (const p of this.peds) {
-        if (p.state === 'down') continue;
+        if (p.state === 'down' || p.state === 'dead' || !p.group.visible) continue;
         if (dist(p.pos.x, p.pos.z, car.pos.x, car.pos.z) < car.radius * 0.7 + 0.4) {
           p.knock();
           car.speed *= 0.85;
@@ -765,8 +916,8 @@ class Game {
     if (this.recycleT > 0) return;
     this.recycleT = 2;
     for (const c of this.cars) {
-      if (c.ai || c.thief || c.owned || c === this.player.car) continue;
-      if (dist(c.pos.x, c.pos.z, this.player.x, this.player.z) > 150) this.placeTraffic(c, 70, 160);
+      if (c.ai || c.thief || c.owned || c.mission || c === this.player.car) continue;
+      if (dist(c.pos.x, c.pos.z, this.player.x, this.player.z) > 150) this.placeTraffic(c, 70, 170);
     }
   }
 
@@ -775,18 +926,18 @@ class Game {
     if (this.talk) {
       this.talk.t -= dt;
       const p = this.talk.ped;
-      if (this.talk.t <= 0 || dist(p.pos.x, p.pos.z, pl.x, pl.z) > 12) {
+      if (this.talk.t <= 0 || p.state === 'dead' || dist(p.pos.x, p.pos.z, pl.x, pl.z) > 12) {
         this.talk = null;
         this.ui.bubble(null);
       } else {
-        const v = new THREE.Vector3(p.pos.x, p.pos.y + 2.3, p.pos.z).project(this.camera);
+        const v = new THREE.Vector3(p.pos.x, p.pos.y + 2.4, p.pos.z).project(this.camera);
         if (v.z > 1) this.ui.bubble(null);
         else this.ui.bubble(this.talk.text, ((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight);
       }
       return;
     }
     this.talkScan -= dt;
-    if (this.talkScan > 0 || pl.car || pl.dead) return;
+    if (this.talkScan > 0 || pl.car || pl.dead || this.scope) return;
     this.talkScan = 0.5;
     for (const p of this.peds) {
       if (p.talkCd > 0) continue;
@@ -801,33 +952,43 @@ class Game {
   updateCamera(dt) {
     const pl = this.player;
     const car = pl.car;
+    const cam = this.camera;
     if (car && this.time - this.lastDragT > 1.2 && Math.abs(car.speed) > 1) {
       const target = car.speed < -1 ? car.heading + Math.PI : car.heading;
       this.camYaw += angleDiff(this.camYaw, target) * Math.min(1, dt * 2.2);
+      this.camPitch += (0.22 - this.camPitch) * Math.min(1, dt * 1.5);
     }
-    if (this.scope && !car) {
-      const fx = Math.sin(this.camYaw);
-      const fz = Math.cos(this.camYaw);
-      const hy = pl.pos.y + 1.65;
-      this.camera.position.set(pl.pos.x - fx * 0.2, hy, pl.pos.z - fz * 0.2);
-      this.camera.lookAt(pl.pos.x + fx * 40, hy - 0.45, pl.pos.z + fz * 40);
+    const yaw = this.camYaw;
+    const pitch = this.camPitch;
+    const cp = Math.cos(pitch);
+    const fx = Math.sin(yaw) * cp;
+    const fy = -Math.sin(pitch);
+    const fz = Math.cos(yaw) * cp;
+    if (!car && this.scope) {
+      // first-person through the scope
+      const ex = pl.pos.x + Math.sin(yaw) * 0.25;
+      const ez = pl.pos.z + Math.cos(yaw) * 0.25;
+      cam.position.set(ex, pl.pos.y + 1.7, ez);
+      cam.lookAt(ex + fx, pl.pos.y + 1.7 + fy, ez + fz);
       return;
     }
-    const tx = pl.x;
-    const tz = pl.z;
-    const ty = car ? 1.4 : pl.pos.y + 1.6;
-    const distBack = car ? 10.5 : 6.5;
-    const height = car ? 4.6 : 3.2;
-    const fx = Math.sin(this.camYaw);
-    const fz = Math.cos(this.camYaw);
-    let cx = tx - fx * distBack;
-    let cz = tz - fz * distBack;
-    const frac = this.world.cameraClip(tx, tz, cx, cz);
-    const d = clamp(distBack * frac - 0.6, 2.2, distBack);
-    cx = tx - fx * d;
-    cz = tz - fz * d;
-    this.camera.position.set(cx, ty + height * (d / distBack) + 0.4, cz);
-    this.camera.lookAt(tx + fx * 2, ty, tz + fz * 2);
+    // over-the-shoulder (on foot) or chase camera (car)
+    const rx = -Math.cos(yaw);
+    const rz = Math.sin(yaw);
+    const side = car ? 0 : 0.75;
+    const px = pl.x + rx * side;
+    const pz = pl.z + rz * side;
+    const py = car ? 2.2 : pl.pos.y + 1.65;
+    const back = car ? 9 : 3.8;
+    let cx = px - fx * back;
+    let cz = pz - fz * back;
+    const frac = this.world.cameraClip(px, pz, cx, cz);
+    const d = clamp(back * frac - 0.35, 1.2, back);
+    cx = px - fx * d;
+    cz = pz - fz * d;
+    const cy = Math.max(0.5, py - fy * d + (car ? 1.2 : 0.15));
+    cam.position.set(cx, cy, cz);
+    cam.lookAt(cx + fx * 10, cy + fy * 10, cz + fz * 10);
   }
 }
 

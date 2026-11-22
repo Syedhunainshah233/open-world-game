@@ -1,11 +1,12 @@
-import { createPerson, walkAnim, randomCitizen, gangsterLook } from './models.js';
+import { createPerson, walkAnim, randomCitizen, gangsterLook, blobShadow } from './models.js';
 import { pick, rand, angleDiff, clamp } from './util.js';
 
 export class Ped {
   constructor(game, block) {
     this.game = game;
-    this.p = createPerson(randomCitizen());
+    this.p = createPerson(randomCitizen(), { shadow: false });
     this.group = this.p.group;
+    this.group.add(blobShadow(0.45, 0.45));
     this.pos = this.group.position;
     game.scene.add(this.group);
     this.setBlock(block);
@@ -149,7 +150,12 @@ export class Enemy {
     this.acc = stats.acc || 0.3;
     this.dmg = stats.dmg || 8;
     this.rate = stats.rate || 1.5;
-    this.p = createPerson(gangsterLook(this.boss), { scale: this.scale });
+    const look = gangsterLook(this.boss);
+    look.gun = stats.gun || (this.boss ? 'rifle' : 'pistol');
+    this.p = createPerson(look, { scale: this.scale });
+    this.idle = !!stats.idle;
+    this.strafe = Math.random() < 0.5 ? 1 : -1;
+    this.strafeT = rand(1, 3);
     this.p.aim = 1;
     this.group = this.p.group;
     this.pos = this.group.position;
@@ -165,8 +171,13 @@ export class Enemy {
     this.flash = 0;
   }
 
+  alert() {
+    this.idle = false;
+  }
+
   damage(n) {
     if (!this.alive) return;
+    this.alert();
     this.health -= n;
     this.flash = 0.12;
     this.p.inner.position.x = 0.08;
@@ -190,7 +201,7 @@ export class Enemy {
       if (this.deadT <= 0) this.remove();
       return;
     }
-    if (this.game.player.dead) {
+    if (this.game.player.dead || this.idle) {
       walkAnim(this.p, 0, 0);
       return;
     }
@@ -202,15 +213,36 @@ export class Enemy {
     this.heading = Math.atan2(dx, dz);
     this.group.rotation.y = this.heading;
     let sp = 0;
-    if (d > 12 && d < 70) {
-      sp = 3.4;
-      this.pos.x += (dx / d) * sp * dt;
-      this.pos.z += (dz / d) * sp * dt;
-      g.world.collide(this.pos, 0.45);
+    this.strafeT -= dt;
+    if (this.strafeT <= 0) {
+      this.strafeT = rand(1.2, 3);
+      this.strafe = -this.strafe;
+    }
+    if (d < 90) {
+      // close in to about 14 m, then side-step left and right while shooting
+      let mx = 0;
+      let mz = 0;
+      if (d > 15) {
+        mx += dx / d;
+        mz += dz / d;
+      } else if (d < 8) {
+        mx -= dx / d;
+        mz -= dz / d;
+      }
+      mx += (dz / d) * this.strafe * 0.7;
+      mz += (-dx / d) * this.strafe * 0.7;
+      const m = Math.hypot(mx, mz);
+      if (m > 0.01) {
+        sp = d > 15 ? 3.8 : 2.4;
+        this.pos.x += (mx / m) * sp * dt;
+        this.pos.z += (mz / m) * sp * dt;
+        if (g.world.collide(this.pos, 0.45)) this.strafe = -this.strafe;
+        this.pos.y = g.world.groundY(this.pos.x, this.pos.z);
+      }
     }
     this.phase += dt * sp * 2;
     walkAnim(this.p, this.phase, sp > 0 ? 1 : 0);
-    if (d < 32 && !g.player.dead) {
+    if (d < 40 && !g.player.dead) {
       this.shootT -= dt;
       if (this.shootT <= 0) {
         this.shootT = rand(this.rate * 0.75, this.rate * 1.25);

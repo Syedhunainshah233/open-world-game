@@ -1,9 +1,10 @@
-import { createPerson, walkAnim } from './models.js';
+import { createPerson, walkAnim, setGun, blobShadow } from './models.js';
 import { CHARACTERS } from './config.js';
 import { angleDiff, clamp } from './util.js';
 
 export class Player {
-  constructor(scene, charId) {
+  constructor(scene, charId, gun) {
+    this.gun = gun || 'pistol';
     this.scene = scene;
     this.heading = 0;
     this.speed = 0;
@@ -19,8 +20,10 @@ export class Player {
   setCharacter(id) {
     const c = CHARACTERS[id] || CHARACTERS.bhai;
     const old = this.group;
-    this.p = createPerson({ ...c.look, gun: true });
+    this.charId = CHARACTERS[id] ? id : 'bhai';
+    this.p = createPerson({ ...c.look, gun: this.gun });
     this.group = this.p.group;
+    this.group.add(blobShadow(0.5, 0.5));
     if (old) {
       this.group.position.copy(old.position);
       this.group.rotation.y = old.rotation.y;
@@ -58,10 +61,15 @@ export class Player {
       world.collide(this.pos, 0.45);
       this.group.rotation.y = this.heading;
       this.phase += dt * sp * 1.9;
-      this.p.aim = this.time - this.lastShot < 0.8 || this.lockHeading ? 1 : 0;
+      this.p.aim = this.time - this.lastShot < 1.2 || this.lockHeading ? 1 : 0;
       walkAnim(this.p, this.phase, Math.min(1, sp / 4));
     }
     if (this.time - this.lastHurt > 5 && this.health < 100) this.health = Math.min(100, this.health + 5 * dt);
+  }
+
+  setGun(gun) {
+    this.gun = gun;
+    setGun(this.p, gun);
   }
 
   hurt(n) {

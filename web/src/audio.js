@@ -79,6 +79,10 @@ export class Audio {
   shot(kind = 'pistol', far = false) {
     const v = far ? 0.25 : 0.7;
     if (kind === 'shotgun') this.burst(0.35, v, 1400);
+    else if (kind === 'sniper') {
+      this.burst(0.5, v * 1.1, 1200);
+      this.tone(90, 0.3, 'sine', 0.3);
+    }
     else if (kind === 'rifle') this.burst(0.12, v * 0.8, 2600);
     else this.burst(0.18, v, 2000);
   }
@@ -90,6 +94,16 @@ export class Audio {
   coin() {
     this.tone(880, 0.09, 'square', 0.12);
     this.tone(1320, 0.14, 'square', 0.12, 0.08);
+  }
+
+  reload() {
+    this.tone(300, 0.06, 'square', 0.12);
+    this.tone(220, 0.08, 'square', 0.12, 0.35);
+    this.tone(500, 0.05, 'square', 0.14, 0.7);
+  }
+
+  hitmark(kill) {
+    this.tone(kill ? 1400 : 1100, 0.05, 'square', 0.1);
   }
 
   click() {

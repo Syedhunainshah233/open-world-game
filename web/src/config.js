@@ -41,18 +41,35 @@ export const NPC_LINES = [
   'Oye! Dhyan se chalo!',
 ];
 
+// fov = camera field of view in scope (smaller = more zoom). spread = random aim error in radians when not scoped.
 export const GUNS = {
-  pistol: { name: 'Pistol', price: 0, dmg: 34, rate: 0.38, range: 34, acc: 0.85, pellets: 1 },
-  rifle: { name: 'Rifle', price: 1500, dmg: 24, rate: 0.12, range: 44, acc: 0.8, pellets: 1 },
-  shotgun: { name: 'Shotgun', price: 3000, dmg: 30, rate: 0.85, range: 20, acc: 0.9, pellets: 4 },
+  pistol: { name: 'Pistol', price: 0, dmg: 34, rate: 0.3, range: 50, spread: 0.03, pellets: 1, mag: 12, reload: 1.2, fov: 42, zoom: '1.5x', auto: false },
+  rifle: { name: 'AK Rifle', price: 1500, dmg: 25, rate: 0.1, range: 80, spread: 0.045, pellets: 1, mag: 30, reload: 1.9, fov: 28, zoom: '2x', auto: true },
+  shotgun: { name: 'Shotgun', price: 3000, dmg: 20, rate: 0.85, range: 26, spread: 0.1, pellets: 6, mag: 6, reload: 2.3, fov: 50, zoom: '1.2x', auto: false },
+  sniper: { name: 'Sniper', price: 6000, dmg: 110, rate: 1.1, range: 180, spread: 0.08, pellets: 1, mag: 5, reload: 2.6, fov: 11, zoom: '6x', auto: false },
 };
-export const GUN_ORDER = ['pistol', 'rifle', 'shotgun'];
+export const GUN_ORDER = ['pistol', 'rifle', 'shotgun', 'sniper'];
+
+export const RANKS = [
+  { xp: 0, name: 'Naya Larka' },
+  { xp: 150, name: 'Gali ka Shaheen' },
+  { xp: 450, name: 'Mohalla Boss' },
+  { xp: 900, name: 'Area Don' },
+  { xp: 1600, name: 'Shehar ka Sher' },
+  { xp: 2600, name: 'Karachi King' },
+];
+export function rankOf(xp) {
+  let i = 0;
+  for (let k = 0; k < RANKS.length; k++) if (xp >= RANKS[k].xp) i = k;
+  const next = RANKS[i + 1];
+  return { level: i + 1, name: RANKS[i].name, progress: next ? (xp - RANKS[i].xp) / (next.xp - RANKS[i].xp) : 1 };
+}
 
 export const CARS = {
   mehran: { name: 'Mehran', price: 0, type: 'small', color: '#f2f2f2', max: 24, acc: 11 },
   cultus: { name: 'Cultus', price: 800, type: 'small', color: '#2e75b6', max: 28, acc: 13 },
   corolla: { name: 'Corolla', price: 2000, type: 'sedan', color: '#3a3a3a', max: 33, acc: 15 },
-  sports: { name: 'Sports Car', price: 5000, type: 'sports', color: '#d9342b', max: 42, acc: 20 },
+  sports: { name: 'Sports Car', price: 5000, type: 'sports', color: '#d9342b', max: 44, acc: 21 },
 };
 export const CAR_ORDER = ['mehran', 'cultus', 'corolla', 'sports'];
 

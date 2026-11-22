@@ -1,17 +1,19 @@
-import { GUNS, CARS, GUN_ORDER, CAR_ORDER, REWARDED_COINS, HEALTH_KIT_PRICE } from './config.js';
+import { GUNS, CARS, CHARACTERS, GUN_ORDER, CAR_ORDER, CHAR_ORDER, STORY, REWARDED_COINS, HEALTH_KIT_PRICE } from './config.js';
 import { formatTime, clamp } from './util.js';
 
 const $ = (id) => document.getElementById(id);
+const ARC = 125.7;
 
 export class UI {
   constructor(game) {
     this.game = game;
-    this.input = { jx: 0, jy: 0, fire: false, camDX: 0, keys: new Set() };
+    this.input = { jx: 0, jy: 0, fire: false, camDX: 0, camDY: 0, keys: new Set() };
     this.screen = 'loading';
     this.mapCtx = $('map').getContext('2d');
     this.toastT = 0;
-    this.shopTab = 'cars';
+    this.shopTab = 'chars';
     this.rewardPoll = 0;
+    this.fireIds = new Set();
     this.bindControls();
     this.bindMenus();
   }
@@ -33,10 +35,14 @@ export class UI {
     this.input.jy = 0;
     this.input.fire = false;
     this.input.camDX = 0;
+    this.input.camDY = 0;
+    this.fireIds.clear();
     $('joyBase').classList.add('hide');
+    $('joyHint').classList.remove('hide');
     this.joyId = null;
     this.camId = null;
     $('btnFire').classList.remove('on');
+    $('btnFireL').classList.remove('on');
   }
 
   dialog({ title, text, buttons = [], extra = '' }) {
@@ -77,22 +83,38 @@ export class UI {
     this.toastT = 2.2;
   }
 
+  hitmark(kill, head) {
+    const h = $('hitm');
+    h.className = '';
+    void h.offsetWidth; // restart the animation
+    h.className = 'on' + (kill ? ' kill' : head ? ' head' : '');
+  }
+
+  flashDamage() {
+    const d = $('dmg');
+    d.classList.add('on');
+    clearTimeout(this.dmgT);
+    this.dmgT = setTimeout(() => d.classList.remove('on'), 60);
+  }
+
   // ---------- controls ----------
   bindControls() {
     const zone = $('joyZone');
     const base = $('joyBase');
     const knob = $('joyKnob');
-    const R = 50;
+    const R = 52;
     zone.addEventListener('pointerdown', (e) => {
       if (this.joyId != null) return;
       this.joyId = e.pointerId;
       zone.setPointerCapture(e.pointerId);
       this.joyX = e.clientX;
       this.joyY = e.clientY;
-      base.style.left = e.clientX + 'px';
-      base.style.top = e.clientY - zone.getBoundingClientRect().top + 'px';
+      const r = zone.getBoundingClientRect();
+      base.style.left = e.clientX - r.left + 'px';
+      base.style.top = e.clientY - r.top + 'px';
       knob.style.transform = 'translate(0,0)';
       base.classList.remove('hide');
+      $('joyHint').classList.add('hide');
       this.game.audio.unlock();
       e.preventDefault();
     });
@@ -115,23 +137,27 @@ export class UI {
       this.input.jx = 0;
       this.input.jy = 0;
       base.classList.add('hide');
+      $('joyHint').classList.remove('hide');
     };
     zone.addEventListener('pointerup', joyEnd);
     zone.addEventListener('pointercancel', joyEnd);
 
-    // Camera drag anywhere on the 3D view
+    // Swipe anywhere on the 3D view to look/aim (left-right and up-down)
     const cv = $('c');
     cv.addEventListener('pointerdown', (e) => {
       this.game.audio.unlock();
       if (this.screen !== 'play' || this.camId != null) return;
       this.camId = e.pointerId;
       this.camX = e.clientX;
+      this.camY = e.clientY;
       cv.setPointerCapture(e.pointerId);
     });
     cv.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.camId) return;
       this.input.camDX += e.clientX - this.camX;
+      this.input.camDY += e.clientY - this.camY;
       this.camX = e.clientX;
+      this.camY = e.clientY;
     });
     const camEnd = (e) => {
       if (e.pointerId === this.camId) this.camId = null;
@@ -139,20 +165,35 @@ export class UI {
     cv.addEventListener('pointerup', camEnd);
     cv.addEventListener('pointercancel', camEnd);
 
-    const fire = $('btnFire');
-    fire.addEventListener('pointerdown', (e) => {
-      this.input.fire = true;
-      fire.classList.add('on');
-      fire.setPointerCapture(e.pointerId);
-      this.game.audio.unlock();
-      e.preventDefault();
-    });
-    const fireEnd = () => {
-      this.input.fire = false;
-      fire.classList.remove('on');
-    };
-    fire.addEventListener('pointerup', fireEnd);
-    fire.addEventListener('pointercancel', fireEnd);
+    // Fire buttons: hold to shoot, and drag the finger on them to aim at the same time (like PUBG)
+    for (const id of ['btnFire', 'btnFireL']) {
+      const el = $(id);
+      const last = {};
+      el.addEventListener('pointerdown', (e) => {
+        this.fireIds.add(e.pointerId);
+        last[e.pointerId] = [e.clientX, e.clientY];
+        this.input.fire = true;
+        el.classList.add('on');
+        el.setPointerCapture(e.pointerId);
+        this.game.audio.unlock();
+        e.preventDefault();
+      });
+      el.addEventListener('pointermove', (e) => {
+        const l = last[e.pointerId];
+        if (!l) return;
+        this.input.camDX += e.clientX - l[0];
+        this.input.camDY += e.clientY - l[1];
+        last[e.pointerId] = [e.clientX, e.clientY];
+      });
+      const end = (e) => {
+        delete last[e.pointerId];
+        this.fireIds.delete(e.pointerId);
+        this.input.fire = this.fireIds.size > 0;
+        el.classList.remove('on');
+      };
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+    }
 
     const tap = (id, fn) => $(id).addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -160,10 +201,11 @@ export class UI {
       fn();
     });
     tap('btnCar', () => this.game.toggleCar());
-    tap('btnGun', () => this.game.nextGun());
     tap('btnHorn', () => this.game.horn());
-    tap('btnAim', () => this.game.toggleScope());
     tap('btnPause', () => this.game.pause());
+    tap('btnAim', () => this.game.toggleScope());
+    tap('btnReload', () => this.game.reload());
+    tap('weapon', () => this.game.nextGun());
     $('rewardBtn').addEventListener('click', () => this.game.watchRewarded('coins'));
 
     window.addEventListener('keydown', (e) => {
@@ -176,14 +218,15 @@ export class UI {
       if (k === 'f' || k === 'e') this.game.toggleCar();
       else if (k === 'q') this.game.nextGun();
       else if (k === 'h') this.game.horn();
-      else if (k === 'r') this.game.toggleScope();
-      else if (k === 'escape' || k === 'p') this.game.pause();
+      else if (k === 'r') this.game.reload();
+      else if (k === 'c' || k === 'z') this.game.toggleScope();
+      else if (k === 'escape' || k === 'p') this.game.onBack();
       else if (k === ' ') this.input.fire = true;
     });
     window.addEventListener('keyup', (e) => {
       const k = e.key.toLowerCase();
       this.input.keys.delete(k);
-      if (k === ' ') this.input.fire = false;
+      if (k === ' ') this.input.fire = this.fireIds.size > 0;
     });
     window.addEventListener('blur', () => this.input.keys.clear());
   }
@@ -207,6 +250,7 @@ export class UI {
       g.audio.click();
       fn();
     });
+    click('mStory', () => g.playStory());
     click('mPlay', () => g.play());
     click('mShop', () => this.openShop('menu'));
     click('mSettings', () => this.openSettings('menu'));
@@ -218,12 +262,12 @@ export class UI {
     click('pMenu', () => g.toMenu());
     click('shopBack', () => this.show(this.backTo || 'menu'));
     click('setBack', () => this.show(this.backTo || 'menu'));
-    click('sGfx', () => g.toggleGfx());
+    click('sSens', () => g.cycleSens());
     click('sSound', () => g.toggleSound());
     click('sPrivacyOpt', () => g.native.showPrivacyOptions());
     click('sPolicy', () => g.openPolicy());
     click('sLogout', () => g.signOut());
-    for (const b of document.querySelectorAll('.tabs .btn')) {
+    for (const b of document.querySelectorAll('.tab')) {
       b.addEventListener('click', () => {
         g.audio.click();
         this.shopTab = b.dataset.tab;
@@ -242,31 +286,41 @@ export class UI {
     this.show('settings');
   }
 
+  setAvatar(el) {
+    const u = this.game.save.user;
+    el.innerHTML = '';
+    if (u && u.photo) {
+      const img = document.createElement('img');
+      img.src = u.photo;
+      img.onerror = () => {
+        img.remove();
+        el.textContent = (u.name || 'K')[0].toUpperCase();
+      };
+      el.appendChild(img);
+    } else el.textContent = ((u && u.name) || CHARACTERS[this.game.save.char].name || 'K')[0].toUpperCase();
+  }
+
   refreshMenu() {
-    const s = this.game.save;
+    const g = this.game;
+    const s = g.save;
     for (const el of document.querySelectorAll('.coinAll')) el.textContent = s.coins;
-    $('mDone').textContent = s.missions ? 'Missions mukammal: ' + s.missions : '';
     const u = s.user;
+    $('mName').textContent = (u && u.name) || CHARACTERS[s.char].name;
+    const r = g.rank;
+    $('mRank').textContent = 'Rank ' + r.level + ' · ' + r.name;
+    $('mXp').style.width = Math.round(r.progress * 100) + '%';
+    this.setAvatar($('mAva'));
+    this.setAvatar($('hudAva'));
     $('mLogin').classList.toggle('hide', !!u);
-    const box = $('mUser');
-    box.classList.toggle('hide', !u);
-    if (u) {
-      box.innerHTML = '';
-      if (u.photo) {
-        const img = document.createElement('img');
-        img.src = u.photo;
-        img.onerror = () => img.remove();
-        box.appendChild(img);
-      }
-      const span = document.createElement('span');
-      span.textContent = 'Salaam, ' + (u.name || u.email || 'Player') + '!';
-      box.appendChild(span);
-    }
+    const st = Math.min(s.story, STORY.length);
+    $('mStoryTxt').textContent = st >= STORY.length ? 'Story mukammal! Aap Karachi ke Bhai hain' : 'Level ' + (st + 1) + '/' + STORY.length + ' · ' + STORY[st][1];
+    $('mStoryBar').style.width = Math.round((st / STORY.length) * 100) + '%';
   }
 
   refreshSettings() {
     const s = this.game.save;
-    $('sGfx').textContent = 'Graphics: ' + (s.gfx === 'high' ? 'High' : 'Low');
+    const names = { 0.6: 'Slow', 1: 'Normal', 1.4: 'Fast', 1.8: 'Very fast' };
+    $('sSens').textContent = 'Aim sensitivity: ' + (names[s.sens] || 'Normal');
     $('sSound').textContent = 'Sound: ' + (s.sound ? 'On' : 'Off');
     $('sLogout').classList.toggle('hide', !s.user);
     $('sPrivacyOpt').classList.toggle('hide', !this.game.native.isPrivacyOptionsRequired());
@@ -276,55 +330,111 @@ export class UI {
     const g = this.game;
     const s = g.save;
     for (const el of document.querySelectorAll('.coinAll')) el.textContent = s.coins;
-    for (const b of document.querySelectorAll('.tabs .btn')) b.classList.toggle('on', b.dataset.tab === this.shopTab);
+    for (const b of document.querySelectorAll('.tab')) b.classList.toggle('on', b.dataset.tab === this.shopTab);
     const list = $('shopList');
     list.innerHTML = '';
-    const row = (name, sub, label, cls, disabled, cb) => {
+    const card = ({ name, desc, prev, bars, owned, selected, price, onBuy, onSelect, label, disabled, cls }) => {
       const d = document.createElement('div');
-      d.className = 'item';
+      d.className = 'card' + (selected ? ' sel' : '');
+      if (prev) {
+        const p = document.createElement('div');
+        p.className = 'prev';
+        p.innerHTML = prev;
+        d.appendChild(p);
+      }
       const n = document.createElement('div');
       n.className = 'nm';
       n.textContent = name;
-      const sm = document.createElement('small');
-      sm.textContent = sub;
-      n.appendChild(sm);
-      const b = document.createElement('button');
-      b.className = 'btn small ' + cls;
-      b.textContent = label;
-      b.disabled = !!disabled;
-      b.addEventListener('click', () => {
-        g.audio.click();
-        cb();
-      });
-      d.append(n, b);
+      d.appendChild(n);
+      if (desc != null) {
+        const ds = document.createElement('div');
+        ds.className = 'ds';
+        ds.textContent = desc;
+        d.appendChild(ds);
+      }
+      if (bars) {
+        const b = document.createElement('div');
+        b.className = 'bars';
+        b.innerHTML = bars.map(([k, v]) => '<div class="bar"><span>' + k + '</span><b><i style="width:' + Math.round(clamp(v, 0.05, 1) * 100) + '%"></i></b></div>').join('');
+        d.appendChild(b);
+      }
+      const btn = document.createElement('button');
+      if (label) {
+        btn.className = 'btn ' + (cls || 'green');
+        btn.textContent = label;
+        btn.disabled = !!disabled;
+        btn.addEventListener('click', () => {
+          g.audio.click();
+          onBuy();
+        });
+      } else if (owned) {
+        btn.className = 'btn ' + (selected ? 'sec' : 'green');
+        btn.textContent = selected ? 'Selected' : 'Select';
+        btn.disabled = selected;
+        btn.addEventListener('click', () => {
+          g.audio.click();
+          onSelect();
+        });
+      } else {
+        btn.className = 'btn';
+        btn.innerHTML = '<span class="coin"></span>' + price;
+        btn.disabled = s.coins < price;
+        btn.addEventListener('click', () => {
+          g.audio.click();
+          onBuy();
+        });
+      }
+      d.appendChild(btn);
       list.appendChild(d);
     };
-    if (this.shopTab === 'cars') {
-      for (const id of CAR_ORDER) {
-        const c = CARS[id];
-        const owned = s.cars.includes(id);
-        const sub = 'Top speed ' + Math.round(c.max * 3.6) + ' km/h';
-        if (owned) row(c.name, sub, s.car === id ? 'Selected' : 'Select', 'green', s.car === id, () => g.selectCar(id));
-        else row(c.name, sub, c.price + ' coins', '', s.coins < c.price, () => g.buyCar(id));
+
+    if (this.shopTab === 'chars') {
+      for (const id of CHAR_ORDER) {
+        const c = CHARACTERS[id];
+        const L = c.look;
+        const hat = L.cap ? '<div class="hat" style="background:' + (L.cap === 'topi' ? '#f5f5f5' : L.cap === 'pakol' ? '#8a6a4a' : L.capColor || '#1f3864') + '"></div>' : '';
+        card({
+          name: c.name, desc: c.desc,
+          prev: hat + '<div class="head" style="background:' + L.skin + '"></div><div class="body" style="background:' + (L.jacket || L.vest || L.shirt) + '"></div>',
+          owned: s.chars.includes(id), selected: s.char === id, price: c.price,
+          onBuy: () => g.buyChar(id), onSelect: () => g.selectChar(id),
+        });
       }
     } else if (this.shopTab === 'guns') {
       for (const id of GUN_ORDER) {
         const gn = GUNS[id];
-        const owned = s.guns.includes(id);
-        const sub = 'Damage ' + gn.dmg * gn.pellets + ' · Range ' + gn.range + 'm';
-        if (owned) row(gn.name, sub, s.gun === id ? 'Selected' : 'Select', 'green', s.gun === id, () => g.selectGun(id));
-        else row(gn.name, sub, gn.price + ' coins', '', s.coins < gn.price, () => g.buyGun(id));
+        const w = { pistol: 36, rifle: 80, shotgun: 70, sniper: 96 }[id];
+        card({
+          name: gn.name, desc: 'Scope ' + gn.zoom + ' · Magazine ' + gn.mag,
+          prev: '<div class="gunb" style="width:' + w + 'px"></div>',
+          bars: [['Damage', (gn.dmg * gn.pellets) / 120], ['Range', gn.range / 180], ['Speed', 0.12 / gn.rate + 0.1]],
+          owned: s.guns.includes(id), selected: s.gun === id, price: gn.price,
+          onBuy: () => g.buyGun(id), onSelect: () => g.selectGun(id),
+        });
+      }
+    } else if (this.shopTab === 'cars') {
+      for (const id of CAR_ORDER) {
+        const c = CARS[id];
+        card({
+          name: c.name, desc: 'Top speed ' + Math.round(c.max * 3.6) + ' km/h',
+          prev: '<div class="carb" style="background:' + c.color + '"></div>',
+          bars: [['Speed', c.max / 46], ['Power', c.acc / 22]],
+          owned: s.cars.includes(id), selected: s.car === id, price: c.price,
+          onBuy: () => g.buyCar(id), onSelect: () => g.selectCar(id),
+        });
       }
     } else {
-      row('Free coins', 'Chhota sa ad dekho, ' + REWARDED_COINS + ' coins lo', 'Ad dekho', 'green', !g.native.isRewardedReady(), () => g.watchRewarded('coins'));
-      row('Health kit', 'Health poori karo', HEALTH_KIT_PRICE + ' coins', '', s.coins < HEALTH_KIT_PRICE || g.player.health >= 100, () => g.buyHealth());
+      card({ name: 'Free coins', desc: 'Chhota sa ad dekho, ' + REWARDED_COINS + ' coins lo', label: 'Ad dekho', disabled: !g.native.isRewardedReady(), onBuy: () => g.watchRewarded('coins') });
+      card({ name: 'Health kit', desc: 'Health poori karo', label: HEALTH_KIT_PRICE + ' coins', cls: '', disabled: s.coins < HEALTH_KIT_PRICE || g.player.health >= 100, onBuy: () => g.buyHealth() });
     }
   }
 
   // ---------- HUD ----------
   setMission(m) {
-    $('mission').classList.toggle('hide', !m);
+    const box = $('mission');
+    box.classList.toggle('hide', !m);
     if (!m) return;
+    box.classList.toggle('story', !!m.story);
     $('mTitle').textContent = m.title;
     $('mObj').textContent = m.objective;
     $('mTime').textContent = m.timer != null ? formatTime(m.timer) : '';
@@ -333,21 +443,40 @@ export class UI {
     if (m.catch != null) $('catch').firstElementChild.style.width = Math.round(clamp(m.catch, 0, 1) * 100) + '%';
   }
 
+  setScope(on, gunId) {
+    const sc = $('scope');
+    sc.classList.toggle('hide', !on);
+    sc.classList.toggle('red', gunId !== 'sniper');
+    $('zoomTxt').textContent = on ? GUNS[gunId].zoom : '';
+    $('btnAim').classList.toggle('on', on);
+    $('cross').classList.toggle('hide', on && gunId === 'sniper');
+  }
+
   updateHUD(dt) {
     const g = this.game;
     const pl = g.player;
-    $('hp').firstElementChild.style.width = Math.round(pl.health) + '%';
+    const hp = Math.round(pl.health);
+    $('hpTxt').textContent = hp;
+    const arc = $('hpArc');
+    arc.setAttribute('stroke-dashoffset', String(ARC * (1 - hp / 100)));
+    arc.setAttribute('stroke', hp > 60 ? '#2fd27b' : hp > 30 ? '#ffc61a' : '#ff3b47');
     $('coinTxt').textContent = g.save.coins;
-    $('gunTxt').textContent = GUNS[g.save.gun].name;
+    const gunId = g.save.gun;
+    const gun = GUNS[gunId];
+    $('gunTxt').textContent = gun.name;
+    const c = g.combat;
+    $('ammoTxt').innerHTML = (c.reloading > 0 ? '--' : c.ammoOf(gunId)) + '<small>/' + gun.mag + '</small>';
+    $('rlBar').style.width = c.reloading > 0 ? Math.round((1 - c.reloading / gun.reload) * 100) + '%' : '0%';
     const car = pl.car;
     $('speed').classList.toggle('hide', !car);
-    if (car) $('speed').textContent = Math.round(Math.abs(car.speed) * 3.6) + ' km/h';
-    $('btnFire').classList.toggle('hide', !!car);
-    $('btnGun').classList.toggle('hide', !!car);
+    if (car) $('spdTxt').textContent = Math.round(Math.abs(car.speed) * 3.6);
+    for (const id of ['btnFire', 'btnFireL', 'btnAim', 'btnReload', 'weapon']) $(id).classList.toggle('hide', !!car);
+    $('cross').classList.toggle('hide', !!car || (g.scope && gunId === 'sniper'));
     $('btnHorn').classList.toggle('hide', !car);
-    $('btnAim').classList.toggle('hide', !!car);
-    $('btnCar').textContent = car ? 'UTRO' : 'CAR';
-    $('btnCar').style.opacity = car || g.nearCar() ? '1' : '0.45';
+    const near = !car && g.nearCar();
+    $('carLbl').textContent = car ? 'UTRO' : near ? 'BAITHO' : 'CAR';
+    $('btnCar').classList.toggle('near', !!near);
+    $('btnCar').style.opacity = car || near ? '1' : '0.4';
     if (this.toastT > 0) {
       this.toastT -= dt;
       if (this.toastT <= 0) $('toast').classList.remove('on');
@@ -364,7 +493,7 @@ export class UI {
     const g = this.game;
     const ctx = this.mapCtx;
     const w = g.world;
-    const S = 118;
+    const S = 120;
     const pxPerM = 0.66;
     const rot = Math.PI + g.camYaw;
     const px = g.player.x;
@@ -392,13 +521,20 @@ export class UI {
       }
       return [S / 2 + sx, S / 2 + sy, d];
     };
+    // north marker on the rim
+    const [nx, ny] = toScreen(px, pz - 1000, 50);
+    ctx.fillStyle = '#ffc61a';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', nx, ny);
     for (const e of g.enemies) {
       if (!e.alive) continue;
       const [sx, sy, d] = toScreen(e.pos.x, e.pos.z, 0);
-      if (d < 56) {
-        ctx.fillStyle = '#ff3b3b';
+      if (d < 58) {
+        ctx.fillStyle = e.boss ? '#ff00aa' : '#ff3b3b';
         ctx.beginPath();
-        ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+        ctx.arc(sx, sy, e.boss ? 4.5 : 3, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -424,20 +560,14 @@ export class UI {
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(7, 0);
-    ctx.lineTo(-5, -5);
+    ctx.moveTo(8, 0);
+    ctx.lineTo(-5, -5.5);
     ctx.lineTo(-2, 0);
-    ctx.lineTo(-5, 5);
+    ctx.lineTo(-5, 5.5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.restore();
-  }
-
-  setScope(on) {
-    $('cross').classList.toggle('hide', !on);
-    $('btnAim').textContent = on ? 'BAND' : 'AIM';
-    $('btnAim').classList.toggle('on', on);
   }
 
   bubble(text, x, y) {
