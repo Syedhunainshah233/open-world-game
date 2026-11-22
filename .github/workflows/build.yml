@@ -1,0 +1,66 @@
+name: Build Karachi Mafia APK
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ 'README.md' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          chmod +x gradlew
+          mkdir -p out
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/upload.jks"
+            export KM_KEYSTORE="$RUNNER_TEMP/upload.jks"
+            export KM_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD"
+            export KM_KEY_ALIAS="$KEY_ALIAS"
+            echo "Signing key found. SHA-1:"
+            keytool -list -v -keystore "$KM_KEYSTORE" -storepass "$KEYSTORE_PASSWORD" | grep -E "SHA1:" || echo "WARNING: could not read keystore (check KEYSTORE_PASSWORD)"
+            ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk out/KarachiMafia-test.apk
+            cp app/build/outputs/apk/release/app-release.apk out/KarachiMafia-release.apk
+            cp app/build/outputs/bundle/release/app-release.aab out/KarachiMafia-playstore.aab
+            echo "KIND=release" >> "$GITHUB_ENV"
+          else
+            echo "No signing key secret: building test APK only (Google login will not work)"
+            ./gradlew :app:assembleDebug --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk out/KarachiMafia-test.apk
+            echo "KIND=debug" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KarachiMafia-build
+          path: out/
+
+      - name: Publish download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          NOTES="Karachi Mafia $VERSION (${GITHUB_SHA::7}). KarachiMafia-test.apk: install on your phone for testing (test ads, safe to click)."
+          if [ "$KIND" = "release" ]; then
+            NOTES="$NOTES KarachiMafia-release.apk: real ads, do NOT click your own ads. KarachiMafia-playstore.aab: upload to Google Play Console."
+          fi
+          gh release create latest out/* --title "Karachi Mafia $VERSION" --notes "$NOTES" --latest

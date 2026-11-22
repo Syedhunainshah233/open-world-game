@@ -1,0 +1,179 @@
+import { createPerson, walkAnim, SKINS, HAIRS, SHIRTS, PANTS } from './models.js';
+import { pick, rand, angleDiff, clamp } from './util.js';
+
+export class Ped {
+  constructor(game, block) {
+    this.game = game;
+    this.p = createPerson({ shirt: pick(SHIRTS), pants: pick(PANTS), skin: pick(SKINS), hair: pick(HAIRS), gun: false });
+    this.group = this.p.group;
+    this.pos = this.group.position;
+    game.scene.add(this.group);
+    this.setBlock(block);
+    this.base = rand(1.1, 1.7);
+    this.state = 'walk';
+    this.t = 0;
+    this.phase = Math.random() * 6;
+    this.talkCd = rand(2, 10);
+    this.heading = 0;
+  }
+
+  setBlock(b) {
+    const s = 2;
+    this.corners = [
+      { x: b.x0 + s, z: b.z0 + s },
+      { x: b.x1 - s, z: b.z0 + s },
+      { x: b.x1 - s, z: b.z1 - s },
+      { x: b.x0 + s, z: b.z1 - s },
+    ];
+    this.k = Math.floor(Math.random() * 4);
+    this.sign = Math.random() < 0.5 ? 1 : -1;
+    const a = this.corners[this.k];
+    const c = this.corners[this.next()];
+    const f = Math.random();
+    this.pos.set(a.x + (c.x - a.x) * f, 0.25, a.z + (c.z - a.z) * f);
+  }
+
+  next() {
+    return (this.k + (this.sign > 0 ? 1 : 3)) % 4;
+  }
+
+  knock() {
+    if (this.state === 'down') return;
+    this.state = 'down';
+    this.t = 3.5;
+    this.p.inner.rotation.x = -Math.PI / 2;
+    this.p.inner.position.y = 0.2;
+    this.game.audio.hit();
+  }
+
+  flee() {
+    if (this.state === 'down') return;
+    if (this.state !== 'flee') this.sign = Math.random() < 0.5 ? 1 : -1;
+    this.state = 'flee';
+    this.t = 4;
+  }
+
+  talkTo(px, pz) {
+    if (this.state !== 'walk') return false;
+    this.state = 'talk';
+    this.t = 3;
+    this.heading = Math.atan2(px - this.pos.x, pz - this.pos.z);
+    this.group.rotation.y = this.heading;
+    walkAnim(this.p, 0, 0);
+    return true;
+  }
+
+  update(dt) {
+    if (this.talkCd > 0) this.talkCd -= dt;
+    if (this.state === 'down') {
+      this.t -= dt;
+      if (this.t <= 0) {
+        this.state = 'walk';
+        this.p.inner.rotation.x = 0;
+        this.p.inner.position.y = 0;
+      }
+      return;
+    }
+    if (this.state === 'talk') {
+      this.t -= dt;
+      if (this.t <= 0) this.state = 'walk';
+      return;
+    }
+    let sp = this.base;
+    if (this.state === 'flee') {
+      sp = 4.2;
+      this.t -= dt;
+      if (this.t <= 0) this.state = 'walk';
+    }
+    const c = this.corners[this.next()];
+    const dx = c.x - this.pos.x;
+    const dz = c.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.3) {
+      this.k = this.next();
+      if (Math.random() < 0.08) this.sign *= -1;
+    } else {
+      const step = Math.min(d, sp * dt);
+      this.pos.x += (dx / d) * step;
+      this.pos.z += (dz / d) * step;
+      const want = Math.atan2(dx, dz);
+      this.heading += clamp(angleDiff(this.heading, want), -8 * dt, 8 * dt);
+      this.group.rotation.y = this.heading;
+    }
+    this.phase += dt * sp * 2.2;
+    walkAnim(this.p, this.phase, Math.min(1, sp / 2.5));
+  }
+}
+
+export class Enemy {
+  constructor(game, x, z) {
+    this.game = game;
+    this.p = createPerson({ shirt: pick(['#1f1f1f', '#3b1f1f', '#26303b']), pants: '#2b2b2b', skin: pick(SKINS), hair: '#8b1e1e', gun: true });
+    this.group = this.p.group;
+    this.pos = this.group.position;
+    this.pos.set(x, 0.25, z);
+    game.scene.add(this.group);
+    this.health = 60;
+    this.alive = true;
+    this.deadT = 0;
+    this.shootT = rand(1, 2.2);
+    this.phase = 0;
+    this.heading = 0;
+    this.flash = 0;
+  }
+
+  damage(n) {
+    if (!this.alive) return;
+    this.health -= n;
+    this.flash = 0.12;
+    this.p.inner.position.x = 0.08;
+    if (this.health <= 0) {
+      this.alive = false;
+      this.deadT = 2.4;
+      this.game.onEnemyDown(this);
+    }
+  }
+
+  update(dt) {
+    const g = this.game;
+    if (this.flash > 0) {
+      this.flash -= dt;
+      if (this.flash <= 0) this.p.inner.position.x = 0;
+    }
+    if (!this.alive) {
+      this.deadT -= dt;
+      this.p.inner.rotation.x = Math.max(-Math.PI / 2, this.p.inner.rotation.x - dt * 5);
+      this.p.inner.position.y = 0.18 * Math.min(1, -this.p.inner.rotation.x / (Math.PI / 2));
+      if (this.deadT <= 0) this.remove();
+      return;
+    }
+    const px = g.player.x;
+    const pz = g.player.z;
+    const dx = px - this.pos.x;
+    const dz = pz - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    this.heading = Math.atan2(dx, dz);
+    this.group.rotation.y = this.heading;
+    let sp = 0;
+    if (d > 12 && d < 70) {
+      sp = 3.4;
+      this.pos.x += (dx / d) * sp * dt;
+      this.pos.z += (dz / d) * sp * dt;
+      g.world.collide(this.pos, 0.45);
+    }
+    this.phase += dt * sp * 2;
+    walkAnim(this.p, this.phase, sp > 0 ? 1 : 0);
+    if (d < 32 && !g.player.dead) {
+      this.shootT -= dt;
+      if (this.shootT <= 0) {
+        this.shootT = rand(1.1, 1.9);
+        g.combat.enemyShoot(this, d);
+      }
+    }
+  }
+
+  remove() {
+    this.game.scene.remove(this.group);
+    this.gone = true;
+  }
+}
