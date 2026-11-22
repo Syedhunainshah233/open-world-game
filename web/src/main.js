@@ -34,6 +34,8 @@ class Game {
     this.talkScan = 0;
     this.recycleT = 0;
     this.lastMissionReward = 0;
+    this.scope = false;
+    this.crowdT = 0;
 
     const canvas = document.getElementById('c');
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -55,8 +57,8 @@ class Game {
     this.missions = new Missions(this);
     this.ui = new UI(this);
 
-    this.spawnTraffic(18);
-    this.spawnPeds(32);
+    this.spawnTraffic(28);
+    this.spawnPeds(60);
     this.placeAtStart();
     this.applyGfx();
     this.bindNative();
@@ -74,19 +76,48 @@ class Game {
   spawnTraffic(n) {
     for (let k = 0; k < n; k++) {
       const car = new Car(this, pick(['small', 'sedan', 'sedan', 'small', 'sports']), pick(TRAFFIC_COLORS), TRAFFIC_STATS);
-      this.placeTraffic(car, 0);
+      this.placeTraffic(car, 0, Infinity);
       this.cars.push(car);
     }
   }
 
-  placeTraffic(car, minDistFromPlayer) {
-    for (let tries = 0; tries < 50; tries++) {
+  placeTraffic(car, minD, maxD) {
+    for (let tries = 0; tries < 60; tries++) {
       const i = Math.floor(Math.random() * (N + 1));
       const j = Math.floor(Math.random() * (N + 1));
       car.setAI(i, j, Math.floor(Math.random() * 4));
-      const farFromPlayer = dist(car.pos.x, car.pos.z, this.player.x, this.player.z) > minDistFromPlayer;
+      const d = dist(car.pos.x, car.pos.z, this.player.x, this.player.z);
       const clear = this.cars.every((c) => c === car || dist(c.pos.x, c.pos.z, car.pos.x, car.pos.z) > 10);
-      if (farFromPlayer && clear) return;
+      if (d > minD && d < maxD && clear) return;
+    }
+  }
+
+  // Put a person on a sidewalk block near the player (but not right next to them).
+  respawnPed(p) {
+    const blocks = this.world.blocks.filter((b) => {
+      if (b.type === 'monument') return false;
+      const d = dist(b.cx, b.cz, this.player.x, this.player.z);
+      return d > 45 && d < 130;
+    });
+    const list = blocks.length ? blocks : this.world.blocks;
+    p.reset(list[Math.floor(Math.random() * list.length)]);
+  }
+
+  // Keep the streets around the player busy: move far-away people and cars closer.
+  manageCrowd(dt) {
+    this.crowdT -= dt;
+    if (this.crowdT > 0) return;
+    this.crowdT = 1;
+    const px = this.player.x;
+    const pz = this.player.z;
+    for (const p of this.peds) {
+      const d = dist(p.pos.x, p.pos.z, px, pz);
+      if (d > 150 && p.state !== 'dead') this.respawnPed(p);
+      p.group.visible = dist(p.pos.x, p.pos.z, px, pz) < 110;
+    }
+    for (const c of this.cars) {
+      if (!c.ai || c.thief) continue;
+      if (dist(c.pos.x, c.pos.z, px, pz) > 200) this.placeTraffic(c, 70, 160);
     }
   }
 
@@ -143,7 +174,10 @@ class Game {
     if (name === 'loading') return;
     native.showBanner(true);
     native.showNative(name === 'menu' || name === 'pause' || name === 'shop');
-    if (name !== 'play') this.audio.stopEngine();
+    if (name !== 'play') {
+      this.audio.stopEngine();
+      if (this.scope) this.setScope(false);
+    }
   }
 
   play() {
@@ -376,6 +410,20 @@ class Game {
     this.audio.horn();
   }
 
+  toggleScope() {
+    if (this.player.car || this.player.dead) return;
+    this.setScope(!this.scope);
+  }
+
+  setScope(on) {
+    this.scope = !!on;
+    this.camera.fov = this.scope ? 34 : 62;
+    this.camera.updateProjectionMatrix();
+    if (this.scope) this.player.heading = this.camYaw;
+    if (!this.player.car) this.player.group.visible = !this.scope;
+    this.ui.setScope(this.scope);
+  }
+
   // ---------- cars ----------
   nearCar() {
     if (this.player.car) return null;
@@ -420,6 +468,7 @@ class Game {
       this.toast('Koi car paas nahi');
       return;
     }
+    if (this.scope) this.setScope(false);
     c.ai = false;
     c.speed = 0;
     c.lastUsed = this.time;
@@ -481,6 +530,7 @@ class Game {
   die() {
     const pl = this.player;
     pl.dead = true;
+    if (this.scope) this.setScope(false);
     if (pl.car) {
       const c = pl.car;
       c.park();
@@ -621,6 +671,7 @@ class Game {
       this.combat.update(dt);
       this.missions.update(dt);
       this.recycleCars(dt);
+      this.manageCrowd(dt);
       this.updateTalk(dt);
       this.updateCamera(dt);
       ui.updateHUD(dt);
@@ -640,7 +691,7 @@ class Game {
     const ui = this.ui;
     const st = ui.stick();
     if (ui.input.camDX) {
-      this.camYaw -= ui.input.camDX * 0.0065;
+      this.camYaw -= ui.input.camDX * (this.scope ? 0.0028 : 0.0065);
       ui.input.camDX = 0;
       this.lastDragT = this.time;
     }
@@ -655,8 +706,13 @@ class Game {
     } else {
       const fx = Math.sin(this.camYaw);
       const fz = Math.cos(this.camYaw);
-      const move = { x: fx * st.y - fz * st.x, z: fz * st.y + fx * st.x };
+      const k = this.scope ? 0.45 : 1;
+      const move = { x: (fx * st.y - fz * st.x) * k, z: (fz * st.y + fx * st.x) * k };
       pl.update(dt, move, this.world);
+      if (this.scope) {
+        pl.heading = this.camYaw;
+        pl.group.rotation.y = this.camYaw;
+      }
       // cars are solid when walking
       for (const c of this.cars) {
         const d = dist(c.pos.x, c.pos.z, pl.pos.x, pl.pos.z);
@@ -710,7 +766,7 @@ class Game {
     this.recycleT = 2;
     for (const c of this.cars) {
       if (c.ai || c.thief || c.owned || c === this.player.car) continue;
-      if (dist(c.pos.x, c.pos.z, this.player.x, this.player.z) > 150) this.placeTraffic(c, 120);
+      if (dist(c.pos.x, c.pos.z, this.player.x, this.player.z) > 150) this.placeTraffic(c, 70, 160);
     }
   }
 
@@ -748,6 +804,14 @@ class Game {
     if (car && this.time - this.lastDragT > 1.2 && Math.abs(car.speed) > 1) {
       const target = car.speed < -1 ? car.heading + Math.PI : car.heading;
       this.camYaw += angleDiff(this.camYaw, target) * Math.min(1, dt * 2.2);
+    }
+    if (this.scope && !car) {
+      const fx = Math.sin(this.camYaw);
+      const fz = Math.cos(this.camYaw);
+      const hy = pl.pos.y + 1.65;
+      this.camera.position.set(pl.pos.x - fx * 0.2, hy, pl.pos.z - fz * 0.2);
+      this.camera.lookAt(pl.pos.x + fx * 40, hy - 0.45, pl.pos.z + fz * 40);
+      return;
     }
     const tx = pl.x;
     const tz = pl.z;

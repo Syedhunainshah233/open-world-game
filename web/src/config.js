@@ -62,3 +62,59 @@ export const TRAFFIC_STATS = { max: 26, acc: 12 };
 export const REWARDED_COINS = 500;
 export const HOSPITAL_FEE = 50;
 export const HEALTH_KIT_PRICE = 100;
+
+// ---------- Playable characters ----------
+export const CHARACTERS = {
+  bhai: { name: 'Bhai Jaan', price: 0, desc: 'Mohalle ka sher', look: { outfit: 'jacket', shirt: '#2e75b6', jacket: '#262a33', pants: '#2b2b2b', skin: '#c68b59', hair: '#111111', beard: true } },
+  sultan: { name: 'Sultan', price: 1200, desc: 'Shalwar kameez aur waistcoat', look: { outfit: 'kameez', shirt: '#ece6d4', vest: '#3b2f2f', pants: '#ece6d4', skin: '#b5794b', hair: '#1b1b1b', beard: true, cap: 'topi' } },
+  raja: { name: 'Raja', price: 2500, desc: 'Leather jacket, kaala chashma', look: { outfit: 'jacket', shirt: '#c0504d', jacket: '#5a3420', pants: '#1f3864', skin: '#e0ac69', hair: '#2b1d14', shades: true } },
+  khan: { name: 'Khan Sahab', price: 4000, desc: 'Peshawari andaaz', look: { outfit: 'kameez', shirt: '#6b7a55', vest: '#1f1f1f', pants: '#6b7a55', skin: '#d9a066', hair: '#111111', beard: true, cap: 'pakol' } },
+  don: { name: 'Don', price: 8000, desc: 'Safaid suit, asli boss', look: { outfit: 'suit', shirt: '#ffffff', jacket: '#f2f0ea', pants: '#f2f0ea', tie: '#8b1e1e', skin: '#c68b59', hair: '#111111', shades: true } },
+};
+export const CHAR_ORDER = ['bhai', 'sultan', 'raja', 'khan', 'don'];
+
+// ---------- Story mode: 25 levels, each harder than the last ----------
+export const STORY = [
+  ['parcel', 'Pehla Kaam', 'Bhai Jaan barson baad Karachi wapas aaye hain. Chacha Rafiq ka parcel pohncha kar shuruaat karo.'],
+  ['taxi', 'Purana Yaar', 'Purane dost Guddu ko jaldi kahin pohnchna hai. Car lo aur usay waqt par chhoro.'],
+  ['gang', 'Mohalle Ki Hifazat', 'Gunde dukaan waalon se bhatta le rahe hain. Mohalle ko unse azad karao!'],
+  ['race', 'Gali Ka Badshah', 'Lyari ke larkon ne race ka challenge diya hai. Dikha do asli driver kaun hai.'],
+  ['chase', 'Chor Ka Peecha', 'Kisi ne Chacha Rafiq ki car chura li! Peecha karo aur chor ko pakro.'],
+  ['steal', 'Pehli Chori', 'Gang ki sports car mohalle mein khari hai. Utha kar garage pohnchao, gunde pehra de rahe hain.'],
+  ['survive', 'Badla', 'Gang ko pata chal gaya ke tum kaun ho. Unhon ne hamla kar diya hai. Zinda raho!'],
+  ['boss', 'Kaala Shera', 'Gang ka pehla boss Kaala Shera apne aadmiyon ke saath chhupa hai. Usay khatam karo.'],
+  ['parcel', 'Khufia Parcel', 'Ek khufia parcel police se pehle pohnchana hai. Waqt bohat kam hai.'],
+  ['gang', 'Saddar Ki Jung', 'Saddar ki market par gang ne qabza kar liya hai. Wapas lo!'],
+  ['race', 'Clifton Race', 'Clifton ki sadkon par tez race. Zyada checkpoints, kam waqt.'],
+  ['taxi', 'VIP Sawari', 'Ek VIP mehman ko gang se bacha kar pohnchana hai. Der na ho.'],
+  ['chase', 'Bhagta Chor', 'Gang ka aadmi saboot le kar bhaag raha hai. Tez car hai, hoshiyar!'],
+  ['survive', 'Raat Ka Hamla', 'Raat ko gang ne phir hamla kiya. Is baar zyada aadmi aur zyada hathiyar.'],
+  ['boss', 'Guddu Gaddar', 'Purana yaar Guddu gang se mil gaya! Usay aur uske saathiyon ko sabaq sikhao.'],
+  ['steal', 'Corolla Ka Kaam', 'Seth Jabbar ki Corolla mein raaz chhupe hain. Car utha kar garage le jao.'],
+  ['gang', 'Defence Mein Gunde', 'Defence mein gang ka adda hai. Sab ko bhagao.'],
+  ['race', 'Toofani Race', 'Shehar ki sab se mushkil race. Ek ghalti aur haar.'],
+  ['survive', 'Ghera', 'Gang ne chaaron taraf se gher liya hai. Aakhri saans tak laro!'],
+  ['boss', 'Seth Jabbar', 'Gang ka paisa Seth Jabbar ke paas hai. Uska khel khatam karo.'],
+  ['chase', 'Aakhri Chor', 'Don ka khaas aadmi shehar chhor kar bhaag raha hai. Usay rok lo!'],
+  ['gang', 'Lyari Ka Faisla', 'Lyari mein aakhri faisla. Don ke sab se khatarnak aadmi.'],
+  ['steal', 'Don Ki Car', 'Don ki apni car churao. Pehra bohat sakht hai.'],
+  ['survive', 'Aakhri Hamla', 'Don ki poori fauj aa rahi hai. Bas zinda reh jao.'],
+  ['boss', 'Karachi Ka Don', 'Aakhri muqabla. Don ko khatam karo aur Karachi ke asli Bhai bano!'],
+];
+
+// Difficulty grows with the story level (0..24) or side-job level.
+export function difficulty(level) {
+  const l = Math.max(0, Math.min(30, level));
+  return {
+    enemies: Math.min(9, 3 + Math.floor(l / 3)),
+    hp: 60 + l * 6,
+    acc: Math.min(0.55, 0.26 + l * 0.012),
+    dmg: 7 + l * 0.35,
+    rate: Math.max(0.75, 1.7 - l * 0.035),
+    timer: Math.max(0.7, 1 - l * 0.012),
+    thief: 16 + l * 0.45,
+    checkpoints: Math.min(9, 5 + Math.floor(l / 5)),
+    survive: 40 + l * 2,
+    bossHp: 260 + l * 25,
+  };
+}

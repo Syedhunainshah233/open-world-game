@@ -9,6 +9,81 @@ const HOUSE_COLORS = ['#f2e6d0', '#f4d6b8', '#e8d9c5', '#d9e4ea', '#f1e2a4', '#e
 const ROOF_COLORS = ['#c0504d', '#9e3b38', '#5b7fa6', '#8064a2', '#7a5230', '#4f6d3a'];
 const TREE_COLORS = ['#4caf50', '#3e8e41', '#5aa64a', '#2f7d32', '#6abf4b'];
 
+function waterTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#2f86c0';
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * 128;
+    const y = Math.random() * 128;
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.18)' : 'rgba(10,60,110,0.25)';
+    g.fillRect(x, y, 6 + Math.random() * 10, 1.5);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(60, 22);
+  return t;
+}
+
+const BOARD_TEXTS = [
+  ['KARACHI MAFIA', '#ffc61a', '#1a0b33'],
+  ['BURNS ROAD NIHARI', '#ffffff', '#b3261e'],
+  ['CHAI DHABA', '#1a0f00', '#ffc61a'],
+  ['BIRYANI HOUSE', '#ffffff', '#1f7a3a'],
+  ['CLIFTON MALL', '#ffffff', '#1565c0'],
+  ['PAAN SHOP', '#ffffff', '#6a1b9a'],
+];
+
+function boardTexture([text, fg, bg]) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 256, 96);
+  g.strokeStyle = fg;
+  g.lineWidth = 6;
+  g.strokeRect(6, 6, 244, 84);
+  g.fillStyle = fg;
+  g.font = 'bold 30px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 128, 50, 230);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export function makeSky() {
+  const geo = new THREE.SphereGeometry(900, 24, 12);
+  const top = new THREE.Color('#3f86d6');
+  const mid = new THREE.Color('#9fd2f2');
+  const bottom = new THREE.Color('#e9f4fb');
+  const pos = geo.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const h = pos.getY(i) / 900;
+    if (h > 0.08) c.copy(mid).lerp(top, Math.min(1, (h - 0.08) / 0.6));
+    else c.copy(bottom).lerp(mid, Math.max(0, (h + 0.05) / 0.13));
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.renderOrder = -1;
+  const sun = new THREE.Mesh(new THREE.CircleGeometry(30, 24), new THREE.MeshBasicMaterial({ color: '#fff6d8', fog: false, depthWrite: false }));
+  sun.position.set(380, 420, 260);
+  sun.lookAt(0, 0, 0);
+  sky.add(sun);
+  return sky;
+}
+
 function windowTexture() {
   const c = document.createElement('canvas');
   c.width = 64;
@@ -39,9 +114,11 @@ function unitBox(roofUV) {
   return g;
 }
 
-function instanced(geo, mat, items, apply) {
-  if (!items.length) return null;
+function instanced(geo, mat, items, apply, cast = true, receive = true) {
+  if (!items.length) return new THREE.Group();
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const pos = new THREE.Vector3();
@@ -101,14 +178,17 @@ export class World {
     const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(cityW, SAND_Z + HALF + 14), new THREE.MeshLambertMaterial({ color: '#4a4b50' }));
     asphalt.rotation.x = -Math.PI / 2;
     asphalt.position.set(0, 0, (SAND_Z - HALF - 14) / 2);
+    asphalt.receiveShadow = true;
     scene.add(asphalt);
 
     const sand = new THREE.Mesh(new THREE.PlaneGeometry(cityW + 400, SEA_Z - SAND_Z), new THREE.MeshLambertMaterial({ color: '#e3d2a2' }));
     sand.rotation.x = -Math.PI / 2;
     sand.position.set(0, 0.01, (SAND_Z + SEA_Z) / 2);
+    sand.receiveShadow = true;
     scene.add(sand);
 
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(2400, 900), new THREE.MeshLambertMaterial({ color: '#3a8fc4' }));
+    this.seaTex = waterTexture();
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(2400, 900), new THREE.MeshLambertMaterial({ color: '#ffffff', map: this.seaTex }));
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(0, 0.0, SEA_Z + 450);
     scene.add(sea);
@@ -129,10 +209,24 @@ export class World {
     }
     const dashGeo = new THREE.PlaneGeometry(1, 1);
     dashGeo.rotateX(-Math.PI / 2);
-    scene.add(instanced(dashGeo, new THREE.MeshBasicMaterial({ color: '#e9e9e2' }), dashes, (it, p, s) => {
+    // Zebra crossings at every intersection
+    for (let a = 0; a <= N; a++) {
+      for (let b = 0; b <= N; b++) {
+        const cx = roadAt(a);
+        const cz = roadAt(b);
+        for (let k = -2; k <= 2; k++) {
+          const o = k * 2.4;
+          for (const sgn of [-1, 1]) {
+            dashes.push({ x: cx + o, z: cz + sgn * (ROAD / 2 + 1.8), w: 1.2, d: 3 });
+            dashes.push({ x: cx + sgn * (ROAD / 2 + 1.8), z: cz + o, w: 3, d: 1.2 });
+          }
+        }
+      }
+    }
+    scene.add(instanced(dashGeo, new THREE.MeshLambertMaterial({ color: '#ecece4' }), dashes, (it, p, s) => {
       p.set(it.x, 0.02, it.z);
       s.set(it.w, 1, it.d);
-    }));
+    }, false, true));
 
     const slabs = [];
     const lots = [];
@@ -141,6 +235,9 @@ export class World {
     const roofs = [];
     const trees = [];
     const domes = [];
+    const tanks = [];
+    const acs = [];
+    const boards = [];
 
     const tree = (x, z, s = 1) => {
       trees.push({ x, z, s, color: pickR(TREE_COLORS) });
@@ -184,6 +281,9 @@ export class World {
               const x = ix0 + L * (a + 0.5);
               const z = iz0 + L * (b + 0.5);
               tall.push({ x, z, w, d: dd, h, color: pickR(TALL_COLORS) });
+              tanks.push({ x: x + w * 0.25, y: 0.25 + h, z: z - dd * 0.2 });
+              acs.push({ x: x - w * 0.25, y: 0.25 + h, z: z + dd * 0.2 });
+              if (rng() < 0.18) boards.push({ x, y: 0.25 + h, z, rot: rng() < 0.5 ? 0 : Math.PI / 2 });
               this.addSolid(x - w / 2, x + w / 2, z - dd / 2, z + dd / 2, h);
             }
           }
@@ -198,6 +298,7 @@ export class World {
               const front = b === 0 ? -1 : 1; // shop front faces the road
               const z = b === 0 ? iz0 + dd / 2 + 1 : iz0 + inner - dd / 2 - 1;
               plain.push({ x, y: 0.25, z, w, h, d: dd, color: pickR(SHOP_COLORS) });
+              tanks.push({ x: x + w * 0.25, y: 0.25 + h, z });
               plain.push({ x, y: 3.1, z: z + front * (dd / 2 + 1), w: w - 0.6, h: 0.3, d: 2, color: pickR(AWNING_COLORS) });
               this.addSolid(x - w / 2, x + w / 2, z - dd / 2, z + dd / 2, h);
             }
@@ -217,7 +318,13 @@ export class World {
               const w = r(9, 11.5);
               const h = r(4.5, 7);
               plain.push({ x, y: 0.25, z, w, h, d: w, color: pickR(HOUSE_COLORS) });
-              roofs.push({ x, y: 0.25 + h, z, r: w * 0.76, h: 3, color: pickR(ROOF_COLORS) });
+              if (rng() < 0.55) {
+                roofs.push({ x, y: 0.25 + h, z, r: w * 0.76, h: 3, color: pickR(ROOF_COLORS) });
+              } else {
+                // flat Karachi-style roof with a parapet and a black water tank
+                plain.push({ x, y: 0.25 + h, z, w: w + 0.3, h: 0.6, d: w + 0.3, color: '#d8d2c4' });
+                tanks.push({ x: x + w * 0.2, y: 0.85 + h, z: z + w * 0.2 });
+              }
               this.addSolid(x - w / 2, x + w / 2, z - w / 2, z + w / 2, h + 3);
               if (rng() < 0.4) tree(x + (rng() < 0.5 ? -1 : 1) * (w / 2 + 1.6), z + (rng() < 0.5 ? -1 : 1) * 4, 0.8);
             }
@@ -250,6 +357,35 @@ export class World {
       }
     }
 
+    // Street lamps along every road, on the sidewalk edge
+    const lamps = [];
+    for (let k = 0; k <= N; k++) {
+      const c = roadAt(k);
+      for (let sgi = 0; sgi < N; sgi++) {
+        const mid = (roadAt(sgi) + roadAt(sgi + 1)) / 2;
+        for (const off of [-14, 14]) {
+          lamps.push({ x: c + ROAD / 2 + 0.6, z: mid + off, rot: -Math.PI / 2 });
+          lamps.push({ x: mid + off, z: c - ROAD / 2 - 0.6, rot: 0 });
+        }
+      }
+    }
+    const poleGeo = new THREE.CylinderGeometry(0.09, 0.12, 6, 6);
+    poleGeo.translate(0, 3, 0);
+    scene.add(instanced(poleGeo, new THREE.MeshLambertMaterial({ color: '#4a4f57' }), lamps, (it, p, s) => { p.set(it.x, 0.25, it.z); s.set(1, 1, 1); }, true, false));
+    const headGeo = new THREE.BoxGeometry(0.5, 0.18, 1.4);
+    headGeo.translate(0, 6, 0.55);
+    const headMesh = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: '#fff1c4' }), lamps.length);
+    const mtx = new THREE.Matrix4();
+    lamps.forEach((it, i) => {
+      mtx.makeRotationY(it.rot);
+      mtx.setPosition(it.x, 0.25, it.z);
+      headMesh.setMatrixAt(i, mtx);
+    });
+    headMesh.instanceMatrix.needsUpdate = true;
+    headMesh.computeBoundingSphere();
+    scene.add(headMesh);
+    for (const l of lamps) this.addSolid(l.x - 0.15, l.x + 0.15, l.z - 0.15, l.z + 0.15, 6);
+
     // Palm-ish trees along the beach
     for (let x = -HALF; x <= HALF; x += 22) tree(x + r(-4, 4), SAND_Z + r(6, 14), r(1, 1.3));
 
@@ -269,7 +405,15 @@ export class World {
     roofGeo.translate(0, 0.5, 0);
     scene.add(instanced(roofGeo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), roofs, (it, p, s) => { p.set(it.x, it.y, it.z); s.set(it.r, it.h, it.r); }));
 
-    const domeGeo = new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    const tankGeo = new THREE.CylinderGeometry(0.9, 0.9, 1.6, 10);
+    tankGeo.translate(0, 0.8, 0);
+    scene.add(instanced(tankGeo, new THREE.MeshLambertMaterial({ color: '#2a2a2a' }), tanks, (it, p, s) => { p.set(it.x, it.y, it.z); s.set(1, 1, 1); }));
+    const acGeo = new THREE.BoxGeometry(1.6, 1, 1.2);
+    acGeo.translate(0, 0.5, 0);
+    scene.add(instanced(acGeo, new THREE.MeshLambertMaterial({ color: '#c9c9c9' }), acs, (it, p, s) => { p.set(it.x, it.y, it.z); s.set(1, 1, 1); }));
+    this.addBillboards(boards);
+
+    const domeGeo = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2);
     scene.add(instanced(domeGeo, new THREE.MeshLambertMaterial({ color: '#f7f5ee' }), domes, (it, p, s) => { p.set(it.x, it.y, it.z); s.set(it.r, it.r * 0.9, it.r); }));
 
     const trunkGeo = new THREE.CylinderGeometry(0.22, 0.32, 1, 5);
@@ -277,6 +421,33 @@ export class World {
     scene.add(instanced(trunkGeo, new THREE.MeshLambertMaterial({ color: '#7a4a2a' }), trees.map((t) => ({ ...t, color: null })), (it, p, s) => { p.set(it.x, 0.25, it.z); s.set(it.s, 2.4 * it.s, it.s); }));
     const leafGeo = new THREE.IcosahedronGeometry(1, 0);
     scene.add(instanced(leafGeo, new THREE.MeshLambertMaterial({ color: '#ffffff' }), trees, (it, p, s) => { p.set(it.x, 0.25 + 3.2 * it.s, it.z); s.set(1.7 * it.s, 1.9 * it.s, 1.7 * it.s); }));
+  }
+
+  addBillboards(boards) {
+    const mats = BOARD_TEXTS.map((t) => new THREE.MeshLambertMaterial({ map: boardTexture(t) }));
+    const frame = new THREE.MeshLambertMaterial({ color: '#3a3a3a' });
+    const boardGeo = new THREE.BoxGeometry(9, 3.4, 0.25);
+    boardGeo.translate(0, 4.6, 0);
+    const legGeo = new THREE.BoxGeometry(0.25, 3, 0.25);
+    legGeo.translate(0, 1.5, 0);
+    boards.forEach((b, i) => {
+      const g = new THREE.Group();
+      const face = new THREE.Mesh(boardGeo, [frame, frame, frame, frame, mats[i % mats.length], mats[(i + 1) % mats.length]]);
+      face.castShadow = true;
+      g.add(face);
+      for (const x of [-3, 3]) {
+        const l = new THREE.Mesh(legGeo, frame);
+        l.position.x = x;
+        g.add(l);
+      }
+      g.position.set(b.x, b.y, b.z);
+      g.rotation.y = b.rot;
+      this.scene.add(g);
+    });
+  }
+
+  update(dt) {
+    if (this.seaTex) this.seaTex.offset.x = (this.seaTex.offset.x + dt * 0.01) % 1;
   }
 
   // Push a circle (obj.x, obj.z, radius) out of solids and keep it inside the world. Returns true on contact.

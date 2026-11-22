@@ -65,6 +65,13 @@ h2{margin:0 0 4px;font-size:22px;color:#ffc61a}
 #btnCar{right:calc(max(16px,env(safe-area-inset-right)) + 92px);bottom:14px;width:58px;height:58px}
 #btnGun{right:calc(max(16px,env(safe-area-inset-right)) + 84px);bottom:86px;width:52px;height:52px;font-size:11px}
 #btnHorn{right:calc(max(16px,env(safe-area-inset-right)) + 10px);bottom:118px;width:48px;height:48px;font-size:11px}
+#btnAim{right:calc(max(16px,env(safe-area-inset-right)) + 10px);bottom:118px;width:50px;height:50px;font-size:12px}
+#btnAim.on{background:#ffc61a}
+#cross{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border:2px solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+#cross:before,#cross:after{content:"";position:absolute;background:rgba(255,255,255,.9)}
+#cross:before{left:50%;top:-8px;bottom:-8px;width:2px;margin-left:-1px}
+#cross:after{top:50%;left:-8px;right:-8px;height:2px;margin-top:-1px}
+#cross i{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#ff3b3b;border-radius:50%}
 #btnPause{position:absolute;right:calc(max(10px,env(safe-area-inset-right)) + 38px);top:136px;width:42px;height:42px;border-radius:10px;border:0;background:rgba(0,0,0,.6);color:#fff;font-weight:900;font-size:16px}
 #dialog{display:flex;align-items:center;justify-content:center;z-index:40}
 #dialog .box{background:#1d1038;border:2px solid #ffc61a;border-radius:16px;padding:18px 20px;width:min(440px,92%);max-height:88%;overflow-y:auto;text-align:center}
@@ -108,6 +115,8 @@ h2{margin:0 0 4px;font-size:22px;color:#ffc61a}
   <button id="btnCar" class="abtn p">CAR</button>
   <button id="btnGun" class="abtn p">GUN</button>
   <button id="btnHorn" class="abtn p hide">HORN</button>
+  <button id="btnAim" class="abtn p">AIM</button>
+  <div id="cross" class="hide"><i></i></div>
 </div>
 
 <div id="menu" class="screen menu-bg hide">

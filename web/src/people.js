@@ -1,10 +1,10 @@
-import { createPerson, walkAnim, SKINS, HAIRS, SHIRTS, PANTS } from './models.js';
+import { createPerson, walkAnim, randomCitizen, gangsterLook } from './models.js';
 import { pick, rand, angleDiff, clamp } from './util.js';
 
 export class Ped {
   constructor(game, block) {
     this.game = game;
-    this.p = createPerson({ shirt: pick(SHIRTS), pants: pick(PANTS), skin: pick(SKINS), hair: pick(HAIRS), gun: false });
+    this.p = createPerson(randomCitizen());
     this.group = this.p.group;
     this.pos = this.group.position;
     game.scene.add(this.group);
@@ -15,6 +15,33 @@ export class Ped {
     this.phase = Math.random() * 6;
     this.talkCd = rand(2, 10);
     this.heading = 0;
+    this.hp = 30;
+  }
+
+  get alive() {
+    return this.state !== 'dead';
+  }
+
+  // Shot by the player. Civilians fall down and are later replaced by a new person elsewhere.
+  damage(n) {
+    if (this.state === 'dead') return;
+    this.hp -= n;
+    if (this.hp > 0) {
+      this.flee();
+      return;
+    }
+    this.state = 'dead';
+    this.t = 7;
+    this.game.audio.hit();
+  }
+
+  reset(b) {
+    this.state = 'walk';
+    this.hp = 30;
+    this.p.inner.rotation.x = 0;
+    this.p.inner.position.y = 0;
+    this.group.visible = true;
+    this.setBlock(b);
   }
 
   setBlock(b) {
@@ -38,7 +65,7 @@ export class Ped {
   }
 
   knock() {
-    if (this.state === 'down') return;
+    if (this.state === 'down' || this.state === 'dead') return;
     this.state = 'down';
     this.t = 3.5;
     this.p.inner.rotation.x = -Math.PI / 2;
@@ -47,7 +74,7 @@ export class Ped {
   }
 
   flee() {
-    if (this.state === 'down') return;
+    if (this.state === 'down' || this.state === 'dead') return;
     if (this.state !== 'flee') this.sign = Math.random() < 0.5 ? 1 : -1;
     this.state = 'flee';
     this.t = 4;
@@ -65,6 +92,14 @@ export class Ped {
 
   update(dt) {
     if (this.talkCd > 0) this.talkCd -= dt;
+    if (this.state === 'dead') {
+      this.t -= dt;
+      this.p.inner.rotation.x = Math.max(-Math.PI / 2, this.p.inner.rotation.x - dt * 5);
+      this.p.inner.position.y = 0.18 * Math.min(1, -this.p.inner.rotation.x / (Math.PI / 2));
+      walkAnim(this.p, 0, 0);
+      if (this.t <= 0) this.game.respawnPed(this);
+      return;
+    }
     if (this.state === 'down') {
       this.t -= dt;
       if (this.t <= 0) {
@@ -106,14 +141,22 @@ export class Ped {
 }
 
 export class Enemy {
-  constructor(game, x, z) {
+  // stats: { hp, acc, dmg, rate, boss }
+  constructor(game, x, z, stats = {}) {
     this.game = game;
-    this.p = createPerson({ shirt: pick(['#1f1f1f', '#3b1f1f', '#26303b']), pants: '#2b2b2b', skin: pick(SKINS), hair: '#8b1e1e', gun: true });
+    this.boss = !!stats.boss;
+    this.scale = this.boss ? 1.2 : 1;
+    this.acc = stats.acc || 0.3;
+    this.dmg = stats.dmg || 8;
+    this.rate = stats.rate || 1.5;
+    this.p = createPerson(gangsterLook(this.boss), { scale: this.scale });
+    this.p.aim = 1;
     this.group = this.p.group;
     this.pos = this.group.position;
     this.pos.set(x, 0.25, z);
     game.scene.add(this.group);
-    this.health = 60;
+    this.health = stats.hp || 60;
+    this.maxHealth = this.health;
     this.alive = true;
     this.deadT = 0;
     this.shootT = rand(1, 2.2);
@@ -147,6 +190,10 @@ export class Enemy {
       if (this.deadT <= 0) this.remove();
       return;
     }
+    if (this.game.player.dead) {
+      walkAnim(this.p, 0, 0);
+      return;
+    }
     const px = g.player.x;
     const pz = g.player.z;
     const dx = px - this.pos.x;
@@ -166,7 +213,7 @@ export class Enemy {
     if (d < 32 && !g.player.dead) {
       this.shootT -= dt;
       if (this.shootT <= 0) {
-        this.shootT = rand(1.1, 1.9);
+        this.shootT = rand(this.rate * 0.75, this.rate * 1.25);
         g.combat.enemyShoot(this, d);
       }
     }

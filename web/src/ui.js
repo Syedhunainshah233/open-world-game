@@ -162,6 +162,7 @@ export class UI {
     tap('btnCar', () => this.game.toggleCar());
     tap('btnGun', () => this.game.nextGun());
     tap('btnHorn', () => this.game.horn());
+    tap('btnAim', () => this.game.toggleScope());
     tap('btnPause', () => this.game.pause());
     $('rewardBtn').addEventListener('click', () => this.game.watchRewarded('coins'));
 
@@ -175,6 +176,7 @@ export class UI {
       if (k === 'f' || k === 'e') this.game.toggleCar();
       else if (k === 'q') this.game.nextGun();
       else if (k === 'h') this.game.horn();
+      else if (k === 'r') this.game.toggleScope();
       else if (k === 'escape' || k === 'p') this.game.pause();
       else if (k === ' ') this.input.fire = true;
     });
@@ -343,6 +345,7 @@ export class UI {
     $('btnFire').classList.toggle('hide', !!car);
     $('btnGun').classList.toggle('hide', !!car);
     $('btnHorn').classList.toggle('hide', !car);
+    $('btnAim').classList.toggle('hide', !!car);
     $('btnCar').textContent = car ? 'UTRO' : 'CAR';
     $('btnCar').style.opacity = car || g.nearCar() ? '1' : '0.45';
     if (this.toastT > 0) {
@@ -429,6 +432,12 @@ export class UI {
     ctx.fill();
     ctx.stroke();
     ctx.restore();
+  }
+
+  setScope(on) {
+    $('cross').classList.toggle('hide', !on);
+    $('btnAim').textContent = on ? 'BAND' : 'AIM';
+    $('btnAim').classList.toggle('on', on);
   }
 
   bubble(text, x, y) {
