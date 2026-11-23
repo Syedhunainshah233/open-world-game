@@ -18,8 +18,8 @@ android {
         applicationId = "com.syedtechdevelopers.karachimafia"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         buildConfigField("String", "WEB_CLIENT_ID", str("512927901576-bs9om179s8c3e6kt88g2cd25ojdfkrjj.apps.googleusercontent.com"))
     }
 

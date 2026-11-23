@@ -178,8 +178,9 @@ function armGeometry(sleeve, skin, gun) {
   if (armCache.has(key)) return armCache.get(key);
   const p = [box(0.14, 0.5, 0.16, sleeve, 0, -0.25, 0), box(0.13, 0.13, 0.15, skin, 0, -0.56, 0)];
   if (gun) {
-    const L = gun === 'rifle' ? 0.9 : gun === 'sniper' ? 1.15 : gun === 'shotgun' ? 0.8 : 0.4;
-    p.push(box(0.09, L, 0.12, '#1c1c1c', 0, -0.58 - L / 2, 0.04));
+    const L = gun === 'rifle' ? 0.9 : gun === 'sniper' ? 1.15 : gun === 'shotgun' ? 0.8 : gun === 'uzi' ? 0.5 : gun === 'deagle' ? 0.46 : 0.4;
+    p.push(box(0.09, L, 0.12, gun === 'deagle' ? '#d4af37' : '#1c1c1c', 0, -0.58 - L / 2, 0.04));
+    if (gun === 'uzi') p.push(box(0.07, 0.08, 0.26, '#2a2a2a', 0, -0.78, 0.14));
     p.push(box(0.08, 0.1, 0.2, '#2a2a2a', 0, -0.6, -0.05));
     if (gun === 'rifle') p.push(box(0.08, 0.14, 0.22, '#3b2a1a', 0, -0.9, -0.1), box(0.07, 0.3, 0.1, '#5a3a1e', 0, -0.4, 0.04));
     if (gun === 'sniper') p.push(box(0.07, 0.34, 0.08, '#0b0b0b', 0, -0.85, 0.14), box(0.08, 0.3, 0.12, '#4b5320', 0, -0.4, 0.04));

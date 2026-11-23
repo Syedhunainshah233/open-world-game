@@ -13,4 +13,5 @@ await build({
   legalComments: 'none',
 });
 copyFileSync('index.html', out + '/index.html');
+copyFileSync('logo.jpg', out + '/logo.jpg');
 console.log('built ->', out);

@@ -2,6 +2,7 @@ const KEY = 'km_save_v1';
 
 const DEFAULTS = {
   coins: 200,
+  diamonds: 0,
   guns: ['pistol'],
   gun: 'pistol',
   cars: ['mehran'],
@@ -33,6 +34,7 @@ function load() {
     s.sens = Math.min(2, Math.max(0.4, Number(s.sens) || 1));
     delete s.gfx;
     s.coins = Math.max(0, Math.floor(Number(s.coins) || 0));
+    s.diamonds = Math.max(0, Math.floor(Number(s.diamonds) || 0));
     return s;
   } catch (e) {
     return { ...DEFAULTS };

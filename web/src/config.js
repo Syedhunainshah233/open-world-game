@@ -44,11 +44,15 @@ export const NPC_LINES = [
 // fov = camera field of view in scope (smaller = more zoom). spread = random aim error in radians when not scoped.
 export const GUNS = {
   pistol: { name: 'Pistol', price: 0, dmg: 34, rate: 0.3, range: 50, spread: 0.03, pellets: 1, mag: 12, reload: 1.2, fov: 42, zoom: '1.5x', auto: false },
-  rifle: { name: 'AK Rifle', price: 1500, dmg: 25, rate: 0.1, range: 80, spread: 0.045, pellets: 1, mag: 30, reload: 1.9, fov: 28, zoom: '2x', auto: true },
-  shotgun: { name: 'Shotgun', price: 3000, dmg: 20, rate: 0.85, range: 26, spread: 0.1, pellets: 6, mag: 6, reload: 2.3, fov: 50, zoom: '1.2x', auto: false },
-  sniper: { name: 'Sniper', price: 6000, dmg: 110, rate: 1.1, range: 180, spread: 0.08, pellets: 1, mag: 5, reload: 2.6, fov: 11, zoom: '6x', auto: false },
+  deagle: { name: 'Golden Eagle', price: 10, dmg: 60, rate: 0.5, range: 60, spread: 0.025, pellets: 1, mag: 7, reload: 1.4, fov: 38, zoom: '1.6x', auto: false },
+  uzi: { name: 'Uzi', price: 10, dmg: 16, rate: 0.07, range: 40, spread: 0.06, pellets: 1, mag: 32, reload: 1.6, fov: 45, zoom: '1.4x', auto: true },
+  rifle: { name: 'AK Rifle', price: 10, dmg: 25, rate: 0.1, range: 80, spread: 0.045, pellets: 1, mag: 30, reload: 1.9, fov: 28, zoom: '2x', auto: true },
+  shotgun: { name: 'Shotgun', price: 10, dmg: 20, rate: 0.85, range: 26, spread: 0.1, pellets: 6, mag: 6, reload: 2.3, fov: 50, zoom: '1.2x', auto: false },
+  sniper: { name: 'Sniper', price: 10, dmg: 110, rate: 1.1, range: 180, spread: 0.08, pellets: 1, mag: 5, reload: 2.6, fov: 11, zoom: '6x', auto: false },
 };
-export const GUN_ORDER = ['pistol', 'rifle', 'shotgun', 'sniper'];
+export const GUN_ORDER = ['pistol', 'deagle', 'uzi', 'rifle', 'shotgun', 'sniper'];
+// Guns are bought with diamonds. Every rewarded ad gives 1 diamond.
+export const DIAMONDS_PER_AD = 1;
 
 export const RANKS = [
   { xp: 0, name: 'Naya Larka' },

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  N, CARS, GUNS, GUN_ORDER, CHARACTERS, STORY, rankOf, TRAFFIC_COLORS, TRAFFIC_STATS, NPC_LINES,
+  N, CARS, GUNS, GUN_ORDER, DIAMONDS_PER_AD, CHARACTERS, STORY, rankOf, TRAFFIC_COLORS, TRAFFIC_STATS, NPC_LINES,
   REWARDED_COINS, HOSPITAL_FEE, HEALTH_KIT_PRICE,
 } from './config.js';
 import { World, makeSky } from './world.js';
@@ -17,7 +17,7 @@ import { angleDiff, dist, pick, clamp } from './util.js';
 
 const FOG = '#d6e9f5';
 const POLICY_URL = 'https://syedhunainshah233.github.io/karachi-mafia/privacy.html';
-const INTERSTITIAL_GAP = 90; // seconds between full-screen ads we trigger
+const INTERSTITIAL_GAP = 25; // minimum seconds between two full-screen ads
 const BASE_FOV = 60;
 const now = () => performance.now() / 1000;
 
@@ -358,6 +358,15 @@ class Game {
         if (this.ui.screen === 'shop') this.ui.renderShop();
         if (this.ui.screen === 'menu') this.ui.refreshMenu();
       }
+    } else if (tag === 'diamond') {
+      if (earned) {
+        save.diamonds += DIAMONDS_PER_AD;
+        persist();
+        this.audio.coin();
+        this.toast('+' + DIAMONDS_PER_AD + ' Diamond! (' + save.diamonds + ')');
+        if (this.ui.screen === 'shop') this.ui.renderShop();
+        if (this.ui.screen === 'menu') this.ui.refreshMenu();
+      }
     } else if (tag === 'revive') {
       if (earned) this.revive(false);
       else this.showDeath();
@@ -443,8 +452,21 @@ class Game {
     this.ui.renderShop();
   }
 
+  // Guns cost diamonds (earned by watching rewarded ads)
   buyGun(id) {
-    if (this.buy('guns', id, GUNS[id].price, () => this.equipGun(id))) this.toast(GUNS[id].name + ' khareed li!');
+    const price = GUNS[id].price;
+    if (save.guns.includes(id)) return;
+    if (save.diamonds < price) {
+      this.watchRewarded('diamond');
+      return;
+    }
+    save.diamonds -= price;
+    save.guns.push(id);
+    this.equipGun(id);
+    persist();
+    this.audio.coin();
+    this.toast(GUNS[id].name + ' aap ki ho gayi!');
+    this.ui.renderShop();
   }
 
   selectGun(id) {
@@ -688,6 +710,7 @@ class Game {
       for (const e of this.enemies) e.remove();
       this.enemies = [];
       this.toast('Hospital se chhutti mil gayi');
+      this.maybeInterstitial();
     } else this.toast('Wapas aa gaye!');
   }
 
@@ -726,8 +749,8 @@ class Game {
         title: 'Shabash! Mission mukammal',
         text: text + ' Chhota sa ad dekho aur coins double karo!',
         extra: '<div class="muted">Ad shuru hoga</div><div class="count" id="riCount">5</div>',
-        buttons: [{ label: 'Nahi shukriya', cls: 'sec', cb: () => {} }],
-        back: () => {},
+        buttons: [{ label: 'Nahi shukriya', cls: 'sec', cb: () => this.maybeInterstitial() }],
+        back: () => this.maybeInterstitial(),
       });
       this.ui.countTimer = setInterval(() => {
         n -= 1;
@@ -995,7 +1018,8 @@ class Game {
 function boot() {
   try {
     new Game();
-    document.getElementById('loading').classList.add('hide');
+    // keep the logo splash on screen a moment
+    setTimeout(() => document.getElementById('loading').classList.add('hide'), 1200);
   } catch (e) {
     console.error(e);
     const l = document.getElementById('loading');
@@ -1003,5 +1027,7 @@ function boot() {
   }
 }
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
-else boot();
+// Let the logo splash paint first, then build the city.
+const start = () => setTimeout(boot, 80);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+else start();

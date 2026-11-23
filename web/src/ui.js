@@ -21,7 +21,7 @@ export class UI {
   // ---------- screens ----------
   show(name) {
     this.screen = name;
-    for (const id of ['loading', 'menu', 'pause', 'shop', 'settings']) $(id).classList.toggle('hide', id !== name);
+    for (const id of ['menu', 'pause', 'shop', 'settings']) $(id).classList.toggle('hide', id !== name);
     $('hud').classList.toggle('hide', name !== 'play');
     if (name !== 'play') this.resetInput();
     if (name === 'menu') this.refreshMenu();
@@ -207,6 +207,7 @@ export class UI {
     tap('btnReload', () => this.game.reload());
     tap('weapon', () => this.game.nextGun());
     $('rewardBtn').addEventListener('click', () => this.game.watchRewarded('coins'));
+    $('diaBtn').addEventListener('click', () => this.game.watchRewarded('diamond'));
 
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
@@ -255,6 +256,7 @@ export class UI {
     click('mShop', () => this.openShop('menu'));
     click('mSettings', () => this.openSettings('menu'));
     click('mLogin', () => g.signIn());
+    click('mDia', () => g.watchRewarded('diamond'));
     click('pResume', () => g.resume());
     click('pCar', () => g.callMyCar());
     click('pShop', () => this.openShop('pause'));
@@ -304,6 +306,7 @@ export class UI {
     const g = this.game;
     const s = g.save;
     for (const el of document.querySelectorAll('.coinAll')) el.textContent = s.coins;
+    for (const el of document.querySelectorAll('.diaAll')) el.textContent = s.diamonds;
     const u = s.user;
     $('mName').textContent = (u && u.name) || CHARACTERS[s.char].name;
     const r = g.rank;
@@ -330,10 +333,11 @@ export class UI {
     const g = this.game;
     const s = g.save;
     for (const el of document.querySelectorAll('.coinAll')) el.textContent = s.coins;
+    for (const el of document.querySelectorAll('.diaAll')) el.textContent = s.diamonds;
     for (const b of document.querySelectorAll('.tab')) b.classList.toggle('on', b.dataset.tab === this.shopTab);
     const list = $('shopList');
     list.innerHTML = '';
-    const card = ({ name, desc, prev, bars, owned, selected, price, onBuy, onSelect, label, disabled, cls }) => {
+    const card = ({ name, desc, prev, bars, owned, selected, price, onBuy, onSelect, label, disabled, cls, gem }) => {
       const d = document.createElement('div');
       d.className = 'card' + (selected ? ' sel' : '');
       if (prev) {
@@ -375,6 +379,18 @@ export class UI {
           g.audio.click();
           onSelect();
         });
+      } else if (gem) {
+        btn.className = 'btn';
+        if (s.diamonds >= price) btn.innerHTML = '<span class="gem"></span>' + price + ' Diamonds';
+        else {
+          btn.className = 'btn green';
+          btn.innerHTML = '<span class="gem"></span>' + s.diamonds + '/' + price + ' · Ad dekho';
+          btn.disabled = !g.native.isRewardedReady();
+        }
+        btn.addEventListener('click', () => {
+          g.audio.click();
+          onBuy();
+        });
       } else {
         btn.className = 'btn';
         btn.innerHTML = '<span class="coin"></span>' + price;
@@ -403,10 +419,10 @@ export class UI {
     } else if (this.shopTab === 'guns') {
       for (const id of GUN_ORDER) {
         const gn = GUNS[id];
-        const w = { pistol: 36, rifle: 80, shotgun: 70, sniper: 96 }[id];
+        const w = { pistol: 36, deagle: 44, uzi: 48, rifle: 80, shotgun: 70, sniper: 96 }[id];
         card({
-          name: gn.name, desc: 'Scope ' + gn.zoom + ' · Magazine ' + gn.mag,
-          prev: '<div class="gunb" style="width:' + w + 'px"></div>',
+          name: gn.name, desc: 'Scope ' + gn.zoom + ' · Magazine ' + gn.mag, gem: true,
+          prev: '<div class="gunb" style="width:' + w + 'px' + (id === 'deagle' ? ';background:#d4af37' : '') + '"></div>',
           bars: [['Damage', (gn.dmg * gn.pellets) / 120], ['Range', gn.range / 180], ['Speed', 0.12 / gn.rate + 0.1]],
           owned: s.guns.includes(id), selected: s.gun === id, price: gn.price,
           onBuy: () => g.buyGun(id), onSelect: () => g.selectGun(id),
@@ -424,6 +440,7 @@ export class UI {
         });
       }
     } else {
+      card({ name: 'Free diamond', desc: 'Har ad = 1 diamond. 10 diamond = 1 gun', label: 'Ad dekho +1', disabled: !g.native.isRewardedReady(), onBuy: () => g.watchRewarded('diamond') });
       card({ name: 'Free coins', desc: 'Chhota sa ad dekho, ' + REWARDED_COINS + ' coins lo', label: 'Ad dekho', disabled: !g.native.isRewardedReady(), onBuy: () => g.watchRewarded('coins') });
       card({ name: 'Health kit', desc: 'Health poori karo', label: HEALTH_KIT_PRICE + ' coins', cls: '', disabled: s.coins < HEALTH_KIT_PRICE || g.player.health >= 100, onBuy: () => g.buyHealth() });
     }
@@ -484,7 +501,10 @@ export class UI {
     this.rewardPoll -= dt;
     if (this.rewardPoll <= 0) {
       this.rewardPoll = 1;
-      $('rewardBtn').classList.toggle('hide', !(g.native.isRewardedReady() && g.time - g.lastRewardAt > 45));
+      const ready = g.native.isRewardedReady();
+      $('rewardBtn').classList.toggle('hide', !(ready && g.time - g.lastRewardAt > 45));
+      $('diaBtn').classList.toggle('hide', !ready);
+      $('diaTxt').textContent = g.save.diamonds;
     }
     this.drawMap();
   }

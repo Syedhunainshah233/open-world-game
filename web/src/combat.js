@@ -6,7 +6,7 @@ const tracerMat = new THREE.LineBasicMaterial({ color: '#ffe066', transparent: t
 const enemyTracerMat = new THREE.LineBasicMaterial({ color: '#ff7a4d', transparent: true, opacity: 0.9 });
 const flashGeo = new THREE.SphereGeometry(0.16, 6, 4);
 const flashMat = new THREE.MeshBasicMaterial({ color: '#fff2a8' });
-const RECOIL = { pistol: 0.018, rifle: 0.009, shotgun: 0.045, sniper: 0.07 };
+const RECOIL = { pistol: 0.018, deagle: 0.035, uzi: 0.007, rifle: 0.009, shotgun: 0.045, sniper: 0.07 };
 
 const _o = new THREE.Vector3();
 const _d = new THREE.Vector3();
