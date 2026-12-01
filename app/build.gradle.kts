@@ -12,14 +12,14 @@ fun str(v: String) = "\"" + v + "\""
 
 android {
     namespace = "com.syedtechdevelopers.karachimafia"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.syedtechdevelopers.karachimafia"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        targetSdk = 36
+        versionCode = 4
+        versionName = "1.2.1"
         buildConfigField("String", "WEB_CLIENT_ID", str("512927901576-bs9om179s8c3e6kt88g2cd25ojdfkrjj.apps.googleusercontent.com"))
     }
 
